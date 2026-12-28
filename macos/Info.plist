@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>FewerKeys</string>
+<key>CFBundleIdentifier</key><string>io.github.fujie-ohiro.FewerKeys</string>
+<key>CFBundleName</key><string>FewerKeys</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSMicrophoneUsageDescription</key><string>FewerKeys uses your microphone for local dictation only while recording. 麦克风仅用于你主动开始的本地听写。音声入力中だけマイクを使います。</string>
+</dict></plist>
