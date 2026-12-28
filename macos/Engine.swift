@@ -161,17 +161,20 @@ actor Writer {
         p.environment = ["LLAMA_API_KEY":key, "HOME":NSHomeDirectory(), "PATH":"/usr/bin:/bin"]
         p.arguments = ["-m",Model.writer.path.path,"--offline","--alias","fk-local","--host","127.0.0.1",
                        "--port",String(port),"--no-webui","--no-agent","--no-slots","--reasoning","off",
-                       "--parallel","1","-c","4096","--cache-ram","0"]
+                       "--no-warmup","--parallel","1","-c","4096","--cache-ram","0"]
+        // The hosted VM exposes a paravirtual GPU without Apple matrix operations.
+        if CommandLine.arguments.contains("--synthetic") { p.arguments! += ["--device","none","-ngl","0"] }
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
         worker = p
-        for _ in 0..<240 {
+        for _ in 0..<360 {
             try await Task.sleep(for:.milliseconds(250))
             guard p.isRunning else { throw Failure.edit }
             if let result = try? await call("/health"), result["status"] as? String == "ok" { return }
         }
+        if CommandLine.arguments.contains("--synthetic") { print("Editor readiness timeout") }
         throw Failure.edit
     }
     func edit(_ raw: String) async throws -> String {

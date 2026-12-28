@@ -9,6 +9,7 @@ func smoke() {
 }
 
 func synthetic(_ file: String) async throws {
+    setbuf(stdout, nil)
     for m in Model.allCases {
         if !m.installed { try await m.install { _ in } }
         try m.verify(m.path)

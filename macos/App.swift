@@ -23,10 +23,14 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
         didSet { UserDefaults.standard.set(language,forKey:"locale") }
     }
     @Published var phase = Phase.idle
-    @Published var raw = "", output = "", notice = ""
-    @Published var level = 0.0, progress = 0.0
+    @Published var raw = ""
+    @Published var output = ""
+    @Published var notice = ""
+    @Published var level = 0.0
+    @Published var progress = 0.0
     @Published var seconds = 0
-    @Published var voice = Model.voice.installed, writer = Model.writer.installed
+    @Published var voice = Model.voice.installed
+    @Published var writer = Model.writer.installed
     @Published var automatic = UserDefaults.standard.object(forKey:"automatic") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automatic,forKey:"automatic") }
     }
