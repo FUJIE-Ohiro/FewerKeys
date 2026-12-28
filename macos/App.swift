@@ -222,6 +222,21 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
         NSApp.mainMenu = menu
         state.configure()
         show()
+        if CommandLine.arguments.contains("--ui-test") {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
+                precondition(self.window.isVisible)
+                self.state.language = 1
+                self.state.voice = true
+                self.state.writer = true
+                self.state.phase = .recording
+                self.state.overlay(true)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
+                    precondition(self.panel.isVisible)
+                    print("AppKit and floating control smoke test OK")
+                    NSApp.terminate(nil)
+                }
+            }
+        }
     }
     @objc func show() {
         NSApp.activate(ignoringOtherApps:true)
