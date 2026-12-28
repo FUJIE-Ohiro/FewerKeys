@@ -1,0 +1,294 @@
+"""Standalone Windows desktop entry. No companion app, HTTP gateway or external profile."""
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+# Select our profile before importing any module that reads preferences. An old
+# LOCALVOICE_HOME exported by the preview launcher must not redirect Native.
+if __name__ == '__main__':
+    os.environ['LOCALVOICE_HOME'] = os.environ.get('LOCALVOICE_NATIVE_HOME') or str(
+        Path(os.environ['LOCALAPPDATA']) / 'LocalVoiceNative')
+
+from build_desktop import ensure_built
+from components import Cancelled, install_model
+from config import HOME, MEMORY, ROOT
+from desktop_bridge import Desktop
+from dictation import Dictation
+from hardware import recommend
+from native_edit import refine
+from native_assets import prepare, ready, selected, speech_state, switch_speech, weights
+from native_speech import Recognizer
+from session import Session, saved_model
+from usage import Activity
+from vram_budget import Budget, DriverMemory
+from win_voice import VoiceIO
+
+
+DATA = HOME / 'data'
+SETTINGS = dict(bindings={'transcribe': {'current_binding': 'ctrl_right'},
+                          'transcribe_with_post_process': {'current_binding': 'alt_right'}},
+                shortcut_activation='toggle', post_process_enabled=True)
+
+
+@contextlib.contextmanager
+def single_instance():
+    import msvcrt
+    DATA.mkdir(parents=True, exist_ok=True)
+    with (DATA / 'desktop.lock').open('a+b') as lock:
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise RuntimeError('独立版已在运行，请从任务栏打开。') from None
+        yield
+
+
+class NativeSession(Session):
+    def __init__(self, *, live_budget=False):
+        self.live_budget = live_budget
+        # Keep the pre-P0 preference intact for users rolling back to the old EXE.
+        path = DATA / 'native-editor.json'
+        super().__init__(SETTINGS, preferences=path)
+        if not path.exists() and (legacy := saved_model()) in self.advice['options']:
+            self.preference = legacy
+            from session import local_editor
+            self.current = local_editor(legacy)
+        self.speech_size = selected()
+
+    @property
+    def default_local(self):
+        # A temporary VRAM shortage at startup should not pin a saved
+        # local editor to raw mode for the whole session. The live budget
+        # will reassess at dictation time. Keep hardware and installation constraints.
+        if (self.live_budget and self.preference not in self.advice['options']
+                and self.installed.get(self.preference)):
+            capacity = dict(self.hardware, free_vram_gib=self.hardware.get('vram_gib'))
+            fit = recommend(capacity, self.installed)
+            if self.preference in (fit['selected'], *fit['alternatives']):
+                return self.preference
+        return super().default_local
+
+    def warm(self, activity):
+        # Selecting a model changes a preference. Allocate it only after a tap
+        # checks the current budget, not while another app is using the GPU.
+        return ''
+
+    def state(self, *args, **kwargs):
+        return dict(super().state(*args, **kwargs), speech=speech_state(self.speech_size))
+
+
+class Application:
+    def __init__(self):
+        self.commands = Queue()
+        self.quit = threading.Event()
+        self.retry = threading.Event()
+        self.panel = Desktop(self.receive)
+        self.activity = Activity(DATA, MEMORY)
+        self.edit_lock = threading.Lock()
+        self.accept_keys = threading.Event()
+
+    def stopped(self):
+        return self.quit.is_set() or not self.panel.ready.is_set()
+
+    def receive(self, message):
+        op = message.get('op')
+        if op == 'quit':
+            self.quit.set()
+        elif op == 'retry':
+            self.retry.set()
+        elif op != 'ready':
+            self.commands.put(message)
+
+    def hotkey(self, key):
+        if self.accept_keys.is_set():
+            self.commands.put((time.monotonic(), key))
+
+    def progress(self, text, percent, error=False):
+        if self.stopped() or not self.panel.send(dict(op='setup', text=text, progress=percent, error=error)):
+            self.quit.set()
+            raise Cancelled()
+
+    def provision(self):
+        while not self.stopped() and not ready():
+            self.retry.clear()
+            try:
+                prepare(self.progress, self.quit)
+            except Cancelled:
+                raise
+            except Exception as exc:
+                note = str(exc) if isinstance(exc, RuntimeError) else '组件准备失败，请检查网络和可用空间。'
+                self.progress(note, -1, True)
+                while not self.stopped() and not self.retry.wait(.25):
+                    pass
+
+    def configure(self, message):
+        send = self.panel.send
+        if self.voice.recording:
+            send(self.session.state('请先结束本次录音，再切换模式。'))
+            return
+        self.voice.settle()
+        if self.stopped():
+            return
+        if message.get('op') in ('speech', 'downloadSpeech'):
+            self.session.cancel()
+            size = message.get('size')
+            send(self.session.state(busy=True))
+            if message['op'] == 'downloadSpeech':
+                if size not in speech_state(self.session.speech_size)['downloads']:
+                    return send(self.session.state('请重新检测已安装的语音模型。'))
+                prepare(self.progress, self.quit, size)
+                if self.stopped():
+                    return
+            if self.session.process is not None and size != self.session.speech_size:
+                self.session.close()
+            note = switch_speech(self.voice.speech, size)
+            self.session.speech_size = size
+            return send(self.session.state(note))
+        if message.get('op') == 'download':
+            size = message.get('size')
+            if size not in self.session.state()['downloads']:
+                send(self.session.state('请重新检测已安装的模型。'))
+                return
+            install_model(size, self.progress, self.quit)
+            if self.stopped():
+                return
+            message = dict(op='local', size=size)
+        self.session.handle(message, self, send, lambda: None)
+
+    def listen(self):
+        # A single worker serializes settings, recording and both model lifetimes.
+        # Keys pressed during recognition must never open the mic afterwards.
+        accept_after = time.monotonic()
+        while not self.stopped():
+            if not self.session.pending:
+                self.accept_keys.set()
+            try:
+                command = self.commands.get(timeout=.25)
+            except Empty:
+                command = None
+            self.accept_keys.clear()
+            if self.stopped():
+                return
+            try:
+                if isinstance(command, dict):
+                    self.configure(command)
+                elif command and command[0] >= accept_after and not self.session.pending:
+                    self.voice.press(command[1])
+                self.voice.tick(time.monotonic())
+            except Cancelled:
+                return
+            except Exception as exc:
+                self.session.cancel()
+                self.io.cancel()
+                self.voice.recording = None
+                if isinstance(command, dict):
+                    note = str(exc) if isinstance(exc, RuntimeError) else '切换失败，请检查本地组件。'
+                    self.panel.send(self.session.state(note))
+                else:
+                    note = str(exc) if type(exc) in (ValueError, RuntimeError) else '听写失败，请重试。'
+                    self.voice.notify('error', note)
+            finally:
+                # Do not keep API input frames alive between commands.
+                del command
+                if not self.voice.recording:
+                    accept_after = time.monotonic()
+
+    def run(self):
+        with contextlib.ExitStack() as stack:
+            stack.callback(self.panel.close)
+            self.panel.show()
+            if not self.panel.ready.wait(15):
+                raise RuntimeError('无法打开独立版窗口。')
+            self.provision()
+            if self.stopped():
+                return
+            driver = DriverMemory()
+            stack.callback(driver.close)
+            budget = Budget(driver)
+            self.session = NativeSession(live_budget=budget.read(time.monotonic()) is not None)
+            stack.callback(self.session.close)
+            stack.callback(self.session.cancel)
+            speech = Recognizer(model=weights(self.session.speech_size)[0])
+            stack.callback(speech.close)
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=2))
+            self.io = VoiceIO(self.hotkey, enabled=self.accept_keys.is_set)
+            stack.callback(self.io.close)
+            self.voice = Dictation(self.io, speech, self.session, self.activity, self.panel, self.stopped,
+                                   pool, budget=budget)
+            self.io.start()
+            # Avoid allocating another large model just by opening the B window.
+            # Only start an editor when the current memory budget allows it.
+            if self.panel.send(self.session.state()):
+                self.listen()
+
+
+def package_check():
+    """Test packaging and the private UI protocol, without registering keys or recording."""
+    with tempfile.TemporaryDirectory() as tmp:
+        frame = NativeSession().state()
+        assert (frame['rawKey'], frame['editKey']) == ('右 Ctrl', '右 Alt')
+        assert not {'setup_handy', 'preview_components', 'localvoice'} & sys.modules.keys()
+        assert not any(name.startswith('labs.p2') for name in sys.modules)
+        subprocess.run([ensure_built(), ROOT / 'desktop/Window.xaml', '--render', tmp],
+                       input=json.dumps(frame).encode() + b'\n', check=True, timeout=25,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        if not (Path(tmp) / 'result.png').is_file():
+            raise RuntimeError('缺少试写结果检查。')
+
+
+def audio_check(path, size=None):
+    """Exercise the frozen local pipeline on an explicit test WAV. No live input or API."""
+    import wave
+    from session import local_editor
+    with wave.open(path, 'rb') as wav:
+        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
+            raise ValueError('需要 16 kHz、单声道、16 位 PCM WAV。')
+        audio = wav.readframes(16000 * 93)
+    with contextlib.ExitStack() as stack:
+        speech = Recognizer(model=weights(selected())[0])
+        stack.callback(speech.close)
+        editor = local_editor(size or 'raw')
+        stack.callback(editor.close)
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=2))
+        load = pool.submit(speech.load)
+        warm = pool.submit(editor.start) if size else None
+        load.result()
+        text = speech.transcribe(audio)
+        if warm:
+            warm.result()
+            result = refine(editor, text)
+            text = result.text
+            if result.reason != 'ok':
+                raise RuntimeError('未取得完整的本地 AI 整理结果。')
+        if not text.strip():
+            raise RuntimeError('未产生文字。')
+        if sys.stdout is not None:
+            print(speech.backend, speech.model.name, size or 'raw', len(text))
+
+
+if __name__ == '__main__':
+    try:
+        if '--package-check' in sys.argv:
+            package_check()
+        elif len(sys.argv) in (3, 4) and sys.argv[1] == '--check-audio':
+            with single_instance():
+                audio_check(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
+        else:
+            with single_instance():
+                Application().run()
+    except Cancelled:
+        pass
+    except Exception as error:
+        if sys.stderr is not None:
+            raise
+        if '--package-check' not in sys.argv and '--check-audio' not in sys.argv:
+            ctypes.windll.user32.MessageBoxW(0, str(error), 'LocalVoice 独立版 B', 48)
+        sys.exit(2)
