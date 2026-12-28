@@ -26,6 +26,10 @@ def main():
         state = NativeSession().state()
     subprocess.run([build_desktop.ensure_built(), ROOT / 'src/desktop/Window.xaml', '--render', output],
                    input=json.dumps(state).encode('utf-8') + b'\n', check=True, timeout=20)
+    for lang in ('zh', 'en', 'ja'):
+        for kind in ('loadingSpeech', 'loadingText', 'start', 'end', 'both'):
+            if (output / f'hint-{kind}-{lang}.png').stat().st_size < 500:
+                raise ValueError('Missing hint preview')
     for name in ('local.png', 'api.png', 'downloads.png', 'compact.png', 'result.png',
                  'comparison.png', 'suggestion.png', 'list.png', 'inline.png', 'paragraphs.png',
                  'cleared.png', 'feedback.png', 'countdown.png',

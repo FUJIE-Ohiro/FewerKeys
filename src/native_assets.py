@@ -1,11 +1,12 @@
-"""Provision only the standalone speech library and a pinned Qwen3-ASR GGUF."""
+"""Pin local speech models to their matching Windows inference runtimes."""
 import json
 from pathlib import Path
 import shutil
 import tarfile
 import tempfile
 
-from components import CACHE, Cancelled, download
+from components import CACHE, Cancelled, download, remaining
+import sense_voice
 from native_speech import ASR_NAME, MODEL, RUNTIME
 from config import HOME
 from usage import write_json
@@ -20,7 +21,7 @@ LARGE = ('https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/'
          '92282af1610a2db19d66f2bef1e260f5deca782d/Qwen3-ASR-1.7B-Q8_0.gguf',
          '9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7', 2185030624)
 PREFERENCE = HOME / 'data/native-speech.json'
-SIZES = ('0.6b', '1.7b')
+SIZES = ('0.6b', '1.7b', 'sense')
 BUNDLE = 'transcribe-native-windows-x86_64-cpu-vulkan'
 
 
@@ -29,12 +30,29 @@ def weights(size):
         return MODEL, ASR
     if size == '1.7b':
         return MODEL.with_name(LARGE[0].split('/')[-1]), LARGE
+    if size == 'sense':
+        return sense_voice.MODEL, sense_voice.ASR
     raise ValueError('未知语音模型。')
 
 
 def installed(size):
+    if size == 'sense':
+        return sense_voice.ready()
     path, spec = weights(size)
-    return path.is_file() and path.stat().st_size == spec[2]
+    return ((RUNTIME / 'transcribe.dll').is_file() and path.is_file()
+            and path.stat().st_size == spec[2])
+
+
+def speech_bytes(size):
+    if installed(size):
+        return 0
+    if size == 'sense':
+        return sense_voice.missing_bytes()
+    path, spec = weights(size)
+    missing = remaining(path, spec[2])
+    if not (RUNTIME / 'transcribe.dll').is_file():
+        missing += remaining(CACHE / NATIVE[0].split('/')[-1], NATIVE[2])
+    return missing
 
 
 def selected():
@@ -51,7 +69,7 @@ def selected():
 def speech_state(size):
     local = {s: installed(s) for s in SIZES}
     return dict(size=size, installed=local, downloads={
-        s: round(weights(s)[1][2] / 2**20) for s in SIZES if not local[s]})
+        s: round(speech_bytes(s) / 2**20) for s in SIZES if not local[s]})
 
 
 def switch_speech(recognizer, size):
@@ -66,7 +84,7 @@ def switch_speech(recognizer, size):
 
 
 def ready():
-    return (RUNTIME / 'transcribe.dll').is_file() and any(map(installed, SIZES))
+    return any(map(installed, SIZES))
 
 
 def unpack(archive, target):
@@ -92,8 +110,10 @@ def unpack(archive, target):
 
 def prepare(report, cancel, size=None):
     size = size or selected()
+    if size == 'sense':
+        return sense_voice.prepare(report, cancel)
     path, spec = weights(size)
-    if (RUNTIME / 'transcribe.dll').is_file() and installed(size):
+    if installed(size):
         return
     if not (RUNTIME / 'transcribe.dll').is_file():
         archive = download(*NATIVE, CACHE / NATIVE[0].split('/')[-1], '独立语音推理库', report, cancel)

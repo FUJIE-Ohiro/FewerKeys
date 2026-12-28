@@ -58,6 +58,15 @@ class PipelineTests(unittest.TestCase):
         self.editor.propose.assert_called_once()
         self.audio.insert.assert_called_with('原文。')
 
+    def test_cpu_recognizer_leaves_gpu_budget_for_4b(self):
+        self.configure_budget(5.2, 5.1)
+        self.session.speech_size = 'sense'
+        self.press('edit')
+        self.assertEqual(set(self.app.loading), {'speech', 'text'})
+        self.press('edit')
+        self.editor.start.assert_called_once()
+        self.editor.propose.assert_called_once()
+
     def test_asr_budget_rechecked_before_sequential_edit(self):
         self.configure_budget(6.5, 5.1)
         self.session.speech_size = '1.7b'
@@ -101,6 +110,19 @@ class PipelineTests(unittest.TestCase):
         self.app.tick(now)
         self.speech.release_idle.assert_called_once_with(now, 0)
         self.session.close.assert_called_once()
+
+    def test_busy_gpu_does_not_flush_cpu_recognizer(self):
+        reader = self.configure_budget(2)
+        self.session.speech_size = 'sense'
+        self.speech.session = object()
+        now = self.history.idle_since + 2
+        self.app.tick(now)
+        reader.assert_not_called()
+        self.assertGreater(self.speech.release_idle.call_args.args[1], 0)
+        self.session.process = Mock()
+        self.app.tick(now + 2)
+        self.session.close.assert_called_once()
+        self.assertGreater(self.speech.release_idle.call_args.args[1], 0)
 
     def test_memory_limits_do_not_change_explicit_api_selection(self):
         reader = self.configure_budget(0)
@@ -148,6 +170,8 @@ class PipelineTests(unittest.TestCase):
         self.press('raw')
         for frame in (self.frames[0], self.frames[-1]):
             self.assertEqual((frame['hwnd'], frame['focus']), (7, 8))
+            self.assertEqual((frame['windowThread'], frame['windowOwner'],
+                              frame['focusThread'], frame['focusOwner']), (11, 22, 11, 22))
         self.assertTrue(self.frames[-1]['paste'])
         self.assertNotIn('text', self.frames[0])
         self.editor.propose.assert_not_called()
@@ -322,6 +346,23 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(self.frames[-1]['text'], '原文')
         self.assertEqual(self.frames[-1]['phase'], 'error')
         self.assertNotIn('private', str(self.frames))
+
+    def test_diagnostic_codes_are_fixed_and_native_success_only_means_dispatched(self):
+        self.audio.target = (7, 8, 11, 22, 11, 22)
+        self.audio.insert.return_value = None
+        self.press('raw')
+        self.press('raw')
+        self.assertEqual(self.frames[-1]['deliveryStatus'], 'typed')
+        self.assertNotIn('paste', self.frames[-1])
+        for reason in ('partial', 'stop', 'focus', 'secret-window-title'):
+            self.audio.insert.side_effect = RuntimeError('private-target-name')
+            self.audio.delivery_problem = reason
+            self.press('raw')
+            self.press('raw')
+            self.assertEqual(self.frames[-1]['deliveryStatus'],
+                             'unknown' if reason.startswith('secret') else reason)
+            self.assertNotIn('secret-window-title', str(self.frames[-1]))
+            self.assertNotIn('private-target-name', str(self.frames[-1]))
 
     def test_api_failure_keeps_raw_and_does_not_disclose_exception(self):
         self.editor.size = 'api'

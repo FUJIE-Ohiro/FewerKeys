@@ -304,10 +304,10 @@ class WindowsAudioTests(unittest.TestCase):
             self.io.insert('无音频')
 
     def test_focus_change_at_stop_or_insert_and_sensitive_controls(self):
-        for changed in ('during', 'window', 'control', 'missing', 'password', 'terminal'):
+        for changed in ('during', 'window', 'control', 'missing', 'password', 'readonly', 'terminal'):
             with self.subTest(changed=changed):
                 self.ui.active, self.ui.focus = 7, 8
-                self.ui.style = 0x20 if changed == 'password' else 0
+                self.ui.style = {'password': 0x20, 'readonly': 0x800}.get(changed, 0)
                 self.ui.control = 'ConsoleWindowClass' if changed == 'terminal' else 'Edit'
                 self.io.begin()
                 if changed == 'during':
@@ -348,8 +348,39 @@ class WindowsAudioTests(unittest.TestCase):
                 self.ui.active, self.ui.focus = 7, 8
                 with self.assertRaises(RuntimeError):
                     self.io.insert('不可转移到新位置')
-                self.assertEqual(nap.call_count, 3 if stage == 'lost' else 0)
+                self.assertEqual(nap.call_count, 6 if stage == 'lost' else 0)
                 self.ui.SendInput.assert_not_called()
+
+    def test_focus_gap_allows_six_short_polls_only_for_original_handles(self):
+        self.io.paste_all = True
+        self.io.begin()
+        self.ui.focus = None
+        def recover(_):
+            if nap.call_count == 6:
+                self.ui.focus = 8
+        with patch.object(voice.time, 'sleep', side_effect=recover) as nap:
+            self.io.finish()
+            self.assertEqual(nap.call_count, 6)
+            self.assertEqual(self.io.insert('等待焦点恢复'), 'paste')
+        self.ui.SendInput.assert_not_called()
+
+    def test_failure_reason_tracks_stage_and_never_contains_text_or_handles(self):
+        for stage in ('start', 'stop', 'focus', 'held', 'dispatch', 'partial', 'unsafe'):
+            with self.subTest(stage=stage):
+                self.ui.SendInput.reset_mock()
+                self.ui.held.clear()
+                self.ui.focus = None if stage == 'start' else 8
+                self.io.begin()
+                self.ui.focus = 9 if stage == 'stop' else 8
+                self.io.finish()
+                self.ui.focus = 9 if stage == 'focus' else 8
+                if stage == 'held':
+                    self.ui.held.add(1)
+                self.ui.SendInput.side_effect = lambda *_: 1 if stage == 'partial' else 0
+                with self.assertRaises(RuntimeError):
+                    self.io.insert('   ' if stage == 'unsafe' else 'secret-123')
+                self.assertEqual(self.io.delivery_problem, stage)
+                self.assertEqual(self.ui.SendInput.call_count, int(stage in ('dispatch','partial')))
 
     def test_different_control_during_retry_is_a_permanent_veto(self):
         self.io.begin()
@@ -370,7 +401,7 @@ class WindowsAudioTests(unittest.TestCase):
         self.ui.SendInput.assert_not_called()
 
     def test_typing_after_trigger_release_rechecks_the_same_control(self):
-        for trigger in (voice._RIGHT_ALT, voice._RIGHT_CTRL):
+        for trigger in (voice._RIGHT_ALT, voice._RIGHT_CTRL, 0xA1):
             with self.subTest(key=trigger):
                 self.io.begin()
                 self.io.finish()

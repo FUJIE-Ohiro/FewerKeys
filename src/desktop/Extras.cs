@@ -110,7 +110,7 @@ internal sealed partial class Panel
     void ShutdownExtras()
     {
         if(tray!=null) { tray.Visible=false;tray.Dispose();tray=null; }
-        expiry.Stop(); HideBubble(); Delivery.RestoreClipboard();
+        StopHint(); expiry.Stop(); HideBubble(); Delivery.RestoreClipboard();
     }
     void ForgetCurrent()
     {
@@ -170,6 +170,8 @@ internal sealed partial class Panel
         if(item==null || editing!=null || listening || setup || welcoming || lastState==null)return;
         if(size=="raw") {
             Open();ClosePage();Get<Expander>("ModelPane").IsExpanded=true;
+            Get<Expander>("ModelLibrary").IsExpanded=true;
+            Get<Expander>("ModelLibrary").BringIntoView();
             VoiceStatus(P("请先选择文字模型或启用 API","Choose an editor or enable API first.","先にモデルか API を選択してください"),true);
             return;
         }
@@ -182,7 +184,7 @@ internal sealed partial class Panel
     }
     void Rewritten(Map data)
     {
-        ActivityWave("idle");indicator.Show(window,"idle");
+        StopHint(); ActivityWave("idle");indicator.Show(window,"idle");
         if(editing==null || (string)data["ticket"]!=ticket)return;
         var item=editing;editing=null;ticket=null;
         string reason=(string)data["reason"];

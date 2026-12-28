@@ -128,14 +128,20 @@
                           FontSize="13" Margin="18,4,0,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
                           ToolTip="只核对开启后插入试写框的听写。编辑后点核对，自愿标记原因。修改内容不上传、不保存。"/>
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,10,0,15">
-                <Border Style="{StaticResource KeyCap}"><TextBlock x:Name="EditKey" FontSize="13" FontWeight="SemiBold"/></Border>
-                <TextBlock x:Name="EditLabel" Text="AI 整理" Style="{StaticResource Small}" Margin="7,0,19,0"/>
-                <Border Style="{StaticResource KeyCap}"><TextBlock x:Name="RawKey" FontSize="13" FontWeight="SemiBold"/></Border>
-                <TextBlock Text="原文输入" Style="{StaticResource Small}" Margin="7,0,19,0"/>
-                <Border Style="{StaticResource KeyCap}"><TextBlock Text="Esc" FontSize="13" FontWeight="SemiBold"/></Border>
-                <TextBlock Text="取消录音" Style="{StaticResource Small}" Margin="7,0,0,0"/>
-              </StackPanel>
+              <WrapPanel Margin="0,10,148,9">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <Border Style="{StaticResource KeyCap}"><TextBlock x:Name="EditKey" FontSize="13" FontWeight="SemiBold"/></Border>
+                  <TextBlock x:Name="EditLabel" Text="AI 整理" Style="{StaticResource Small}" Margin="7,0,19,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <Border Style="{StaticResource KeyCap}"><TextBlock x:Name="RawKey" FontSize="13" FontWeight="SemiBold"/></Border>
+                  <TextBlock Text="原文输入" Style="{StaticResource Small}" Margin="7,0,19,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                  <Border Style="{StaticResource KeyCap}"><TextBlock Text="Esc" FontSize="13" FontWeight="SemiBold"/></Border>
+                  <TextBlock Text="取消录音" Style="{StaticResource Small}" Margin="7,0,0,0"/>
+                </StackPanel>
+              </WrapPanel>
               <Grid>
                 <TextBox x:Name="Pad" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="Wrap"
                          MinHeight="82" MaxHeight="170" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Padding="10,8" AutomationProperties.Name="听写试用区"/>
@@ -193,14 +199,18 @@
         </Border>
         <Expander x:Name="ModelPane" IsExpanded="True" Header="模型与服务" Margin="0,14,0,0" FontSize="15" Foreground="#07654F">
         <StackPanel x:Name="Controls" IsEnabled="False">
-          <Grid x:Name="SpeechRow" Visibility="Collapsed" Margin="0,19,0,0">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="语音识别" FontSize="19" FontWeight="Bold"/>
-              <TextBlock Text="Qwen3-ASR  ·  本地" Style="{StaticResource Small}" Margin="13,2,0,0"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Height="38">
-              <Button x:Name="Speech06" Padding="14,5" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True"/>
-              <Button x:Name="Speech17" Padding="14,5" ToolTipService.ShowOnDisabled="True"/>
+          <StackPanel x:Name="PlanOverview" Visibility="Collapsed"/>
+          <Expander x:Name="ModelLibrary" Header="模型库与个人 API" Foreground="#07654F" IsExpanded="True" Margin="0,6,0,2">
+          <StackPanel>
+          <Grid x:Name="SpeechRow" Visibility="Collapsed" Margin="0,12,0,0">
+            <StackPanel>
+              <TextBlock Text="语音识别" FontSize="18" FontWeight="SemiBold"/>
+              <TextBlock x:Name="SpeechHint" Style="{StaticResource Small}" Margin="0,4,0,9" TextWrapping="Wrap"/>
+              <UniformGrid Rows="1" Margin="-4,0">
+                <Button x:Name="Speech06" Padding="5,9" Margin="4,0" ToolTipService.ShowOnDisabled="True"/>
+                <Button x:Name="SpeechSense" Visibility="Collapsed" Padding="5,9" Margin="4,0" ToolTipService.ShowOnDisabled="True"/>
+                <Button x:Name="Speech17" Padding="5,9" Margin="4,0" ToolTipService.ShowOnDisabled="True"/>
+              </UniformGrid>
             </StackPanel>
           </Grid>
           <Grid Margin="0,16,0,10">
@@ -213,7 +223,7 @@
             </Border>
           </Grid>
           <StackPanel x:Name="LocalPanel">
-            <Grid Margin="0,0,0,9">
+            <Grid x:Name="LegacyHardware" Margin="0,0,0,9">
               <Button x:Name="Refresh" HorizontalAlignment="Right" Padding="7,4" Foreground="#546661" ToolTip="重新检测硬件和模型文件">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -225,14 +235,14 @@
                 <TextBlock x:Name="Hardware" Text="正在检测硬件…" Style="{StaticResource Small}" Margin="8,0,0,0" MaxWidth="510" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
             </Grid>
-            <UniformGrid Rows="1" Height="86" Margin="-5,0">
+            <UniformGrid Rows="1" MinHeight="86" Margin="-5,0">
               <Button x:Name="Four" Style="{StaticResource Tile}" Margin="5,0" ToolTipService.ShowOnDisabled="True">
                 <StackPanel>
                   <Grid>
                     <TextBlock Text="Qwen3 · 4B" FontSize="16" FontWeight="SemiBold"/>
                     <TextBlock x:Name="FourCheck" FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" FontSize="16" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#107855" Visibility="Hidden"/>
                   </Grid>
-                  <TextBlock x:Name="FourDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="FourDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </Button>
               <Button x:Name="Seven" Style="{StaticResource Tile}" Margin="5,0" ToolTipService.ShowOnDisabled="True">
@@ -241,7 +251,7 @@
                     <TextBlock Text="Qwen2.5 · 7B" FontSize="16" FontWeight="SemiBold"/>
                     <TextBlock x:Name="SevenCheck" FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" FontSize="16" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#107855" Visibility="Hidden"/>
                   </Grid>
-                  <TextBlock x:Name="SevenDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="SevenDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </Button>
               <Button x:Name="Fourteen" Style="{StaticResource Tile}" Margin="5,0" ToolTipService.ShowOnDisabled="True">
@@ -250,7 +260,7 @@
                     <TextBlock Text="Qwen3 · 14B" FontSize="16" FontWeight="SemiBold"/>
                     <TextBlock x:Name="FourteenCheck" FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" FontSize="16" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#107855" Visibility="Hidden"/>
                   </Grid>
-                  <TextBlock x:Name="FourteenDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="FourteenDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </Button>
               <Button x:Name="Raw" Style="{StaticResource Tile}" Margin="5,0" ToolTipService.ShowOnDisabled="True">
@@ -259,7 +269,7 @@
                     <TextBlock Text="仅转写" FontSize="16" FontWeight="SemiBold"/>
                     <TextBlock x:Name="RawCheck" FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" FontSize="16" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#107855" Visibility="Hidden"/>
                   </Grid>
-                  <TextBlock x:Name="RawDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="RawDetail" Style="{StaticResource Small}" Margin="0,9,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </Button>
             </UniformGrid>
@@ -286,11 +296,13 @@
             <TextBlock Text="API 密钥（仅本次使用，本机服务可留空）" Style="{StaticResource Small}" Margin="0,10,0,5"/>
             <PasswordBox x:Name="Secret" Style="{StaticResource Field}" Height="38" MaxLength="4096" AutomationProperties.Name="API 密钥"/>
             <Grid Margin="0,14,0,0">
-              <TextBlock Text="支持 OpenAI 兼容服务。仅发送待整理的文字，录音保留在本机。" Style="{StaticResource Small}"/>
+              <TextBlock Text="支持 OpenAI 兼容服务。仅发送待整理的文字，录音保留在本机。" Margin="0,0,155,0" TextWrapping="Wrap" Style="{StaticResource Small}"/>
               <Button x:Name="Apply" Content="启用 API" Foreground="White" Background="#172B25"
                       HorizontalAlignment="Right" Padding="22,9" FontWeight="SemiBold"/>
             </Grid>
           </StackPanel>
+          </StackPanel>
+          </Expander>
         </StackPanel>
         </Expander>
         <TextBlock x:Name="Note" Foreground="#AB4A22" Margin="0,8,0,0" FontSize="13" Visibility="Collapsed" TextWrapping="Wrap"/>

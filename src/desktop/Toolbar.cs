@@ -92,6 +92,7 @@ internal sealed partial class Panel
     void HideBubble()
     {
         fade.Stop();
+        if(edgeHint)StopHint();
         if(bubble!=null){bubble.Close();bubble=null;}
     }
     void Bubble(bool failed=false)

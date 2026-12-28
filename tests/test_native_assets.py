@@ -17,6 +17,7 @@ class StandaloneAssetsTests(unittest.TestCase):
                                          CACHE=root, ASR=('https://example.invalid', '', 3),
                                          LARGE=('https://example.invalid/large.gguf', '', 5),
                                          PREFERENCE=root / 'speech.json'))
+        self.enterContext(patch.object(assets.sense_voice, 'ready', return_value=False))
         self.archive = root / 'asr.tar.gz'
 
     def pack(self, name):
@@ -60,7 +61,7 @@ class StandaloneAssetsTests(unittest.TestCase):
             assets.prepare(Mock(), threading.Event())
             fetch.assert_not_called()
         self.assertEqual(assets.selected(), '1.7b')
-        self.assertEqual(set(assets.speech_state('1.7b')['downloads']), {'0.6b'})
+        self.assertEqual(set(assets.speech_state('1.7b')['downloads']), {'0.6b', 'sense'})
         assets.MODEL.write_bytes(b'abc')
         self.assertEqual(assets.selected(), '0.6b')
         rec = Mock()
@@ -87,3 +88,31 @@ class StandaloneAssetsTests(unittest.TestCase):
             assets.prepare(Mock(), threading.Event(), '1.7b')
             self.assertEqual(fetch.call_args.args[:3], assets.LARGE)
             self.assertEqual(fetch.call_count, 1)
+
+    def test_sense_only_needs_no_qwen_runtime(self):
+        with patch.object(assets.sense_voice, 'prepare') as setup, patch.object(assets, 'download') as net:
+            cancel, report = threading.Event(), Mock()
+            assets.prepare(report, cancel, 'sense')
+            setup.assert_called_once_with(report, cancel)
+            net.assert_not_called()
+        assets.sense_voice.ready.return_value = True
+        self.assertTrue(assets.ready())
+        self.assertEqual(assets.selected(), 'sense')
+        self.assertEqual(assets.speech_bytes('sense'), 0)
+        self.assertFalse(assets.RUNTIME.exists())
+        rec = Mock()
+        assets.switch_speech(rec, 'sense')
+        rec.switch.assert_called_once_with(assets.sense_voice.MODEL)
+        self.assertEqual(assets.selected(), 'sense')
+
+    def test_qwen_download_includes_shared_runtime_and_resumes_weights(self):
+        self.assertEqual(assets.speech_bytes('0.6b'), 3 + assets.NATIVE[2])
+        assets.MODEL.with_suffix('.gguf.part').write_bytes(b'ab')
+        self.assertEqual(assets.speech_bytes('0.6b'), 1 + assets.NATIVE[2])
+        assets.MODEL.write_bytes(b'abc')
+        self.assertFalse(assets.installed('0.6b'))
+        self.assertEqual(assets.speech_bytes('0.6b'), assets.NATIVE[2])
+        assets.RUNTIME.mkdir()
+        (assets.RUNTIME / 'transcribe.dll').touch()
+        self.assertTrue(assets.installed('0.6b'))
+        self.assertEqual(assets.speech_bytes('0.6b'), 0)

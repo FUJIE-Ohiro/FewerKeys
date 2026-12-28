@@ -39,7 +39,7 @@ internal sealed class Delivery
     [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process,uint rights,out IntPtr token);
     [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token,int kind,IntPtr buffer,int size,out int length);
     readonly IntPtr window, control, panel;
-    readonly uint process;
+    readonly uint process,controlThread,windowProcess,windowThread;
     internal bool Typed { get; private set; }
 
     // Compare mandatory integrity labels. Never elevate or change tokens.
@@ -116,11 +116,12 @@ internal sealed class Delivery
     }
     internal void StartCheck()
     {
-        if(Matches())initial=Sample();
+        if(WaitForFocus())initial=Sample();
     }
     internal bool SameHandles(Delivery other)
     {
-        return other!=null && window==other.window && control==other.control && process==other.process;
+        return other!=null && window==other.window && control==other.control && process==other.process &&
+            controlThread==other.controlThread && windowProcess==other.windowProcess && windowThread==other.windowThread;
     }
     static bool ModifierDown()
     {
@@ -129,8 +130,8 @@ internal sealed class Delivery
     static bool MayWaitForRelease()
     {
         // Never wait for a selection, Windows shortcut or unrelated chord.
-        return !new[]{0x10,0xa2,0xa4,0x5b,0x5c,1,2,4,5,6}.Any(k=>GetAsyncKeyState(k)<0) &&
-            !(GetAsyncKeyState(0xa3)<0 && GetAsyncKeyState(0xa5)<0);
+        return !new[]{0xa0,0xa2,0xa4,0x5b,0x5c,1,2,4,5,6}.Any(k=>GetAsyncKeyState(k)<0) &&
+            new[]{0xa1,0xa3,0xa5}.Count(k=>GetAsyncKeyState(k)<0)<=1;
     }
     internal static bool PlainClipboard(string[] formats)
     {
@@ -174,19 +175,47 @@ internal sealed class Delivery
         panel=owner;
         window = new IntPtr(Convert.ToInt64(frame["hwnd"]));
         control = new IntPtr(Convert.ToInt64(frame["focus"]));
-        GetWindowThreadProcessId(control,out process);
+        // Bind to the owners captured by the recording worker. Windows
+        // can recycle a handle before the UI processes the result.
+        if(frame.ContainsKey("windowOwner")){
+            process=Convert.ToUInt32(frame["focusOwner"]);
+            controlThread=Convert.ToUInt32(frame["focusThread"]);
+            windowProcess=Convert.ToUInt32(frame["windowOwner"]);
+            windowThread=Convert.ToUInt32(frame["windowThread"]);
+        } else {
+            controlThread=GetWindowThreadProcessId(control,out process);
+            windowThread=GetWindowThreadProcessId(window,out windowProcess);
+        }
     }
-    internal bool Matches()
+    enum FocusState { Invalid, Gap, Ready }
+    FocusState Observe()
     {
         Focus f = new Focus {size = Marshal.SizeOf(typeof(Focus))};
         uint pid;
-        return window != IntPtr.Zero && control != IntPtr.Zero && process!=0 &&
-            GetWindowThreadProcessId(control,out pid)!=0 && pid==process && GetGUIThreadInfo(0,ref f)
-            && (f.flags & 30)==0 && window==f.active && window==GetForegroundWindow() && control==f.focus;
+        if(window==IntPtr.Zero || control==IntPtr.Zero || window==panel ||
+           process==0 || controlThread==0 || windowProcess==0 || windowThread==0 ||
+           GetWindowThreadProcessId(window,out pid)!=windowThread || pid!=windowProcess ||
+           GetWindowThreadProcessId(control,out pid)!=controlThread || pid!=process ||
+           !GetGUIThreadInfo(0,ref f) || (f.flags & 30)!=0 || window!=f.active ||
+           window!=GetForegroundWindow())return FocusState.Invalid;
+        if(f.focus==IntPtr.Zero)return FocusState.Gap;
+        return control==f.focus ? FocusState.Ready : FocusState.Invalid;
+    }
+    internal bool Matches() { return Observe()==FocusState.Ready; }
+    bool WaitForFocus()
+    {
+        // Only a transiently null focus in the original window may recover.
+        // A different field, active window or owner is a permanent veto.
+        for(int attempt=0;;attempt++){
+            var state=Observe();
+            if(state!=FocusState.Gap || attempt==4)return state==FocusState.Ready;
+            Thread.Sleep(12);
+        }
     }
     internal static string Inline(string text)
     {
-        return String.Join(" ", text.Split(new[]{'\r','\n','\u2028','\u2029'}).Select(t=>t.Trim()).Where(t=>t.Length>0));
+        // Match Python's typing path. Never send control keys to chat.
+        return System.Text.RegularExpressions.Regex.Replace(text,@"[\x00-\x1f\x7f-\x9f\u2028\u2029]+"," ").Trim();
     }
 
     // Read only the bounded range immediately before the caret on explicit
@@ -244,7 +273,7 @@ internal sealed class Delivery
         }
         return false;
     }
-    internal enum Problem { Target, Clipboard, Locked, Shortcut, Dispatch }
+    internal enum Problem { Target, Clipboard, Changed, Locked, Shortcut, Dispatch, Partial, Unsafe }
     internal Problem Failure {get; private set;}
     bool Block(Problem reason)
     {
@@ -255,19 +284,26 @@ internal sealed class Delivery
     {
         Failure=Problem.Clipboard;
         Typed=TryTypeOnce(text,allowed,expected,delegate {
-            if(!Matches() || !SameLevel() || !FieldUnchanged(true))return Block(Problem.Locked);
-            if(baseline!=GetClipboardSequenceNumber())return false;
-            if(ModifierDown() || !Matches())return Block(Problem.Target);
+            if(!Matches())return Block(Problem.Target);
+            if(!SameLevel() || !FieldUnchanged(true))return Block(Problem.Locked);
+            if(baseline!=GetClipboardSequenceNumber())return Block(Problem.Changed);
+            if(ModifierDown())return Block(Problem.Shortcut);
+            if(!Matches())return Block(Problem.Target);
             Failure=Problem.Dispatch;
             return true;
-        },SendInput);
+        },delegate(uint n,Input[] keys,int size) {
+            uint sent=SendInput(n,keys,size);
+            if(sent>0 && sent!=n)Failure=Problem.Partial;
+            return sent;
+        });
         return Typed;
     }
     internal bool Paste(string text,string expected=null,bool allowTyping=false)
     {
         Typed=false;
         Failure=Problem.Target;
-        if (!Matches() || !SafeInline(text)) return false;
+        if (!SafeInline(text))return Block(Problem.Unsafe);
+        if (!WaitForFocus())return false;
         try {
             if (!Released(()=>Matches() && MayWaitForRelease(),ModifierDown,()=>Thread.Sleep(12)))
                 return Block(Matches()?Problem.Shortcut:Problem.Target);
@@ -276,9 +312,12 @@ internal sealed class Delivery
             Failure=Problem.Clipboard;
             bool keepClipboard;
             try {
-                var old=Clipboard.GetDataObject();
+                // OLE queries can invoke a delayed renderer, incrementing the
+                // sequence or blocking even though we only need the format.
+                bool skip=ClipboardSwap.PreserveWithoutReading(allowTyping && expected==null);
+                var old=skip?null:Clipboard.GetDataObject();
                 // Preserve files, images and rich text without reading their contents.
-                keepClipboard=old!=null && !PlainClipboard(old.GetFormats(false));
+                keepClipboard=skip || (old!=null && !PlainClipboard(old.GetFormats(false)));
                 if(!keepClipboard && CountClipboardFormats()!=0) {
                     if(old==null || !Clipboard.ContainsText())keepClipboard=true;
                     else {
@@ -294,22 +333,27 @@ internal sealed class Delivery
             if(keepClipboard)return TypeFallback(text,allowTyping,expected,baseline);
             if (!FieldUnchanged(false))return Block(Problem.Target);
             for(int attempt=0;;attempt++){
-                if(!Matches() || ModifierDown())return Block(Problem.Target);
-                if(baseline!=GetClipboardSequenceNumber())return false;
+                if(!Matches())return Block(Problem.Target);
+                if(ModifierDown())return Block(Problem.Shortcut);
+                if(baseline!=GetClipboardSequenceNumber())return Block(Problem.Changed);
                 uint id;
                 var outcome=ClipboardSwap.Write(panel,baseline,text,previous,false,out id);
                 if(outcome==ClipboardSwap.Outcome.Ok){clipboardOwner=panel;stamp=id;break;}
+                if(outcome==ClipboardSwap.Outcome.Changed)return Block(Problem.Changed);
                 if(outcome!=ClipboardSwap.Outcome.Busy)return false;
                 if(attempt==3)return TypeFallback(text,allowTyping,expected,baseline);
                 Thread.Sleep(12);
             }
-            if (stamp!=GetClipboardSequenceNumber()) {RestoreClipboard();return false;}
+            if (stamp!=GetClipboardSequenceNumber()) {RestoreClipboard();return Block(Problem.Changed);}
             Failure=Problem.Target;
             if (!Matches() || (expected!=null && !SelectOwnText(expected))) {RestoreClipboard();return false;}
-            if(ModifierDown() || !Matches() || stamp!=GetClipboardSequenceNumber()) {RestoreClipboard();return false;}
+            if(ModifierDown()) {RestoreClipboard();return Block(Problem.Shortcut);}
+            if(!Matches()) {RestoreClipboard();return false;}
+            if(stamp!=GetClipboardSequenceNumber()) {RestoreClipboard();return Block(Problem.Changed);}
             var keys=new[]{new Input(17,false),new Input(86,false),new Input(86,true),new Input(17,true)};
             Failure=Problem.Dispatch;
-            if (SendInput(4,keys,40)!=4) { RestoreClipboard();return false; }
+            uint sent=SendInput(4,keys,40);
+            if (sent!=4) { RestoreClipboard();return Block(sent==0?Problem.Dispatch:Problem.Partial); }
             uint scheduled=stamp;
             var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(600)};
             timer.Tick+=delegate { timer.Stop(); if(stamp==scheduled) RestoreClipboard(); };
@@ -337,6 +381,16 @@ internal static class ClipboardSwap
     [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr handle);
     [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr handle);
 
+    [DllImport("user32.dll")] static extern IntPtr GetOpenClipboardWindow();
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+    static readonly uint[] Rich={2,8,14,15,17, // bitmap, DIB, EMF, files, DIBV5
+        RegisterClipboardFormat("HTML Format"), RegisterClipboardFormat("Rich Text Format"),
+        RegisterClipboardFormat("PNG")};
+    internal static bool PreserveWithoutReading(bool fallback)
+    {
+        return (fallback && GetOpenClipboardWindow()!=IntPtr.Zero) ||
+            Rich.Any(id=>id!=0 && IsClipboardFormatAvailable(id));
+    }
     const uint Unicode=13;
     static readonly uint Private=RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
 

@@ -10,6 +10,19 @@ internal static class L
     internal static string Language="zh";
     internal static string P(string zh,string en,string ja) {return Language=="en"?en:Language=="ja"?ja:zh;}
     static readonly Dictionary<string,string[]> Words=new Dictionary<string,string[]> {
+        {"SenseVoice 组件目录结构异常。",new[]{"Unexpected SenseVoice package structure.","SenseVoice パッケージの構成が正しくありません。"}},
+        {"SenseVoice 文件校验失败。",new[]{"SenseVoice file verification failed.","SenseVoice ファイルの検証に失敗しました。"}},
+        {"SenseVoice 组件不完整。",new[]{"The SenseVoice package is incomplete.","SenseVoice の構成ファイルが不足しています。"}},
+        {"SenseVoice 安装目录已存在。",new[]{"The SenseVoice installation folder already exists.","SenseVoice のインストール先が既に存在します。"}},
+        {"SenseVoice 需要 64 位 Windows。",new[]{"SenseVoice requires 64-bit Windows.","SenseVoice には 64 ビット版 Windows が必要です。"}},
+        {"SenseVoice 语音推理库版本不匹配。",new[]{"Incompatible SenseVoice runtime version.","SenseVoice の実行環境のバージョンが一致しません。"}},
+        {"SenseVoice 文件不完整或校验失败。",new[]{"SenseVoice files are missing or failed verification.","SenseVoice のファイルが不足しているか、検証に失敗しました。"}},
+        {"SenseVoice 无法读取模型文件。",new[]{"SenseVoice could not read the model file.","SenseVoice がモデルファイルを読み込めません。"}},
+        {"SenseVoice 加载失败，请检查模型和可用内存。",new[]{"Could not load SenseVoice. Check model files and available RAM.","SenseVoice を読み込めません。モデルと空きメモリを確認してください。"}},
+        {"SenseVoice 创建语音流失败。",new[]{"Could not start a SenseVoice audio stream.","SenseVoice の音声ストリームを開始できません。"}},
+        {"SenseVoice 未返回完整的识别结果。",new[]{"SenseVoice returned an incomplete result. Please retry.","SenseVoice の認識結果が不完全です。再度お試しください。"}},
+        {"正在加载本地语音模型…",new[]{"Loading the local speech model…","音声モデルを読み込み中…"}},
+        {"正在加载本地整理模型…",new[]{"Loading the local editing model…","文章整理モデルを読み込み中…"}},
         {"原文",new[]{"original","原文"}},
         {"结果",new[]{"result","結果"}},
         {"建议",new[]{"suggestion","候補"}},
@@ -194,6 +207,10 @@ internal static class L
         if(Words.TryGetValue(value,out pair))return pair[en?0:1];
         string s=value;
         if(s.Contains("密钥") && !s.Contains("API"))return en?"Check API credentials. Do not put a key in the address.":"認証情報を確認し、URL にキーを含めないでください。";
+        const string partialSense="SenseVoice 组件不完整，请先移走目录再重试。";
+        if(s.StartsWith(partialSense,StringComparison.Ordinal))return (en?
+            "SenseVoice is incomplete. Move this folder aside and try again. ":
+            "SenseVoice が不完全です。このフォルダーを別の場所に移してから再度お試しください。 ")+s.Substring(partialSense.Length);
         if(s.Contains("不完整") && (s.Contains("组件")||s.Contains("程序")))return en?"Incomplete runtime. Check your installation.":"実行環境が不完全です。インストールを確認してください。";
         if(s.Contains("无法保存")||s.Contains("未能保存")||s.Contains("没有保存"))return en?"Could not save preferences.":"設定を保存できませんでした。";
         if(s.Contains("请重新检测"))return en?"Refresh the installed models.":"インストール済みモデルを再検出してください。";
@@ -227,6 +244,11 @@ internal static class L
     }
     const string Patterns=@"右 Alt|Right Alt|右 Alt
 右 Ctrl|Right Ctrl|右 Ctrl
+左 Ctrl|Left Ctrl|左 Ctrl
+左 Alt|Left Alt|左 Alt
+左 Shift|Left Shift|左 Shift
+左 Win|Left Win|左 Win
+右 Win|Right Win|右 Win
 右 Shift|Right Shift|右 Shift
 未识别|Unknown|不明
 本地整理|Local editing|ローカル整理
@@ -254,6 +276,7 @@ API 不可用，仅转写|API unavailable · verbatim|API 無効 · 原文入力
 正在检查|Checking |確認中
 正在校验|Verifying |検証中
 正在解包文字推理组件|Unpacking editor|実行環境を展開中
+正在解包|Unpacking|展開中
 独立语音推理库|speech runtime|音声ランタイム
 语音识别模型|speech model |音声モデル
 文字推理组件|editing runtime|編集ランタイム

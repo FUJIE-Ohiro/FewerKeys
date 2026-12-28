@@ -1,7 +1,7 @@
 import ctypes as c
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import native_speech as ns
 
@@ -77,3 +77,25 @@ class SpeechTests(unittest.TestCase):
     def test_v060_run_layout(self):
         self.assertEqual(c.sizeof(ns._Run), 112)
         self.assertEqual(ns._Run.vocabulary.offset, 72)
+
+    def test_cpu_only_start_switch_both_directions_and_failed_load(self):
+        import sense_voice
+        with patch.object(sense_voice, 'SenseVoice') as factory, patch.object(ns, '_bind') as bind:
+            cpu = ns.Recognizer(model=sense_voice.MODEL)
+            self.addCleanup(cpu.close)
+            cpu.load()
+            bind.assert_not_called()
+            self.asr.load()
+            previous = self.asr.model
+            factory.return_value.model = sense_voice.MODEL
+            self.asr.switch(sense_voice.MODEL)
+            self.lib.transcribe_session_free.assert_called_once()
+            self.assertEqual(self.asr.model, sense_voice.MODEL)
+            self.asr.switch(previous)
+            factory.return_value.close.assert_called_once()
+            self.assertEqual(self.asr.transcribe(PCM), '明日')
+            factory.return_value.load.side_effect = RuntimeError('incomplete model')
+            with self.assertRaises(RuntimeError):
+                self.asr.switch(sense_voice.MODEL)
+            self.assertEqual(self.asr.model, previous)
+            self.assertEqual(self.asr.transcribe(PCM), '明日')

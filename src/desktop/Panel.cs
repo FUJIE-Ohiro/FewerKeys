@@ -89,12 +89,19 @@ internal sealed partial class Panel
         var url = Get<TextBox>("Endpoint");
         url.TextChanged += delegate { Label("UrlHint").Visibility = Visible(url.Text.Length == 0); };
         Button("Refresh").Click += delegate { Busy(L.T("正在检测硬件…")); Send(new { op = "refresh" }); };
+        RevealChoices(Get<Expander>("ModelLibrary"));
         Button("LocalTab").Click += delegate {
+            var option=Combination(lastState,speechSize,fallback);
+            if(size=="api" && option!=null && !(bool)option["allowed"])fallback="raw";
+            if(size=="api" && option!=null && !Ask(P("停用本次 API，改用以下本地组合吗？",
+                "Disconnect the current API and switch to this local setup?",
+                "現在の API を無効にして、次の構成に切り替えますか？")+"\n\n"+PairName(speechSize,fallback)))return;
             Get<PasswordBox>("Secret").Clear();
             Tab(false);
             if (size == "api") Local(fallback);
         };
         Button("ApiTab").Click += delegate { Tab(true); };
+        Button("SpeechSense").Click += delegate { Choose("SpeechSense", "sense", "SenseVoice Small", true); };
         Button("Speech06").Click += delegate { Choose("Speech06", "0.6b", "Qwen3-ASR 0.6B", true); };
         Button("Speech17").Click += delegate { Choose("Speech17", "1.7b", "Qwen3-ASR 1.7B", true); };
         Button("Four").Click += delegate { Choose("Four", "4b", "Qwen3 4B Instruct 2507"); };
@@ -130,9 +137,15 @@ internal sealed partial class Panel
             }
             return;
         }
+        if(amount=="0 MB") {
+            Busy(L.T("正在准备模型…"));
+            Send(new { op = speech ? "downloadSpeech" : "download", size = target });
+            return;
+        }
         string prompt = L.T("下载 ") + title + L.T(" 到这台电脑？\n\n预计下载 ") + L.T(amount)
                       + L.T("。请确认网络和磁盘空间充足。下载后会自动切换到此")
                       + (speech ? L.T("语音识别") : L.T("文字整理")) + L.T("模型。");
+        if(speech && size=="api")prompt+=P("\n本次 API 设置保持不变。","\nYour current API stays connected.","\n現在の API は引き続き有効です。");
         if (!Ask(prompt)) return;
         Progress(L.T("正在准备下载 ") + title + "…", -1, false);
         Send(new { op = speech ? "downloadSpeech" : "download", size = target });
@@ -189,6 +202,7 @@ internal sealed partial class Panel
 
     void Tab(bool api)
     {
+        if(api)Get<Expander>("ModelLibrary").IsExpanded=true;
         Get<StackPanel>("LocalPanel").Visibility = Visible(!api);
         Get<StackPanel>("ApiPanel").Visibility = Visible(api);
         Button("LocalTab").Background = api ? Brushes.Transparent : Brushes.White;
@@ -198,24 +212,37 @@ internal sealed partial class Panel
         Label("Note").Visibility = Visibility.Collapsed;
     }
 
-    void SpeechTile(string name, string tag, string use, Map speech)
+    void SpeechTile(string name, string tag, Map speech)
     {
         var button = Button(name);
         bool installed = Object.Equals(((Map)speech["installed"])[tag], true);
         bool selected = installed && tag == speechSize;
         var offers = (Map)speech["downloads"];
         int mib = !installed && offers.ContainsKey(tag) ? Convert.ToInt32(offers[tag]) : 0;
-        string amount = mib >= 1024 ? (mib / 1024.0).ToString("0.0") + " GiB" : mib + " MiB";
-        button.Tag = mib > 0 ? amount : null;
-        button.IsEnabled = installed || mib > 0;
-        button.Content = (selected ? "✓  " : "") + tag.ToUpperInvariant() + "  ·  " + (installed ? use :
-            mib > 0 ? L.T("下载 ") + amount : L.T("未安装"));
+        var choice=Combination(lastState,tag,size);
+        var speechOnly=Combination(lastState,tag,"raw");
+        int mb=speechOnly!=null?Convert.ToInt32(speechOnly["mb"]):(int)Math.Round(mib*1.048576);
+        string amount=PlanAmount(mb);
+        button.Tag = !installed && offers.ContainsKey(tag) ? amount : null;
+        button.IsEnabled = choice!=null?(bool)choice["allowed"]:installed || mb > 0;
+        var body=new StackPanel();
+        var title=Line(body,VoiceName(tag),14);
+        title.FontWeight=FontWeights.SemiBold;
+        title.Margin=new Thickness(0,0,0,3);
+        string status=selected ? P("✓  正在使用","✓  In use","✓  使用中"):
+            !button.IsEnabled ? (choice!=null ? PlanBlock(choice):L.T("未安装")):
+            mb>0? P("下载 ","Download ","取得 ")+amount : installed?P("已安装","Installed","取得済み"):P("可从缓存安装","Use cache","キャッシュから導入");
+        var hint=Line(body,status,13);
+        hint.Margin=new Thickness(0);
+        hint.Foreground=Brush(!button.IsEnabled?"#97451F":selected?"#07654F":"#586964");
+        title.HorizontalAlignment=hint.HorizontalAlignment=HorizontalAlignment.Center;
+        button.Content=body;
+        System.Windows.Automation.AutomationProperties.SetName(button,VoiceName(tag)+" "+status);
         button.Background = selected ? Brush("#F0FAF5") : Brushes.White;
         button.BorderBrush = Brush(selected ? "#228263" : "#DBE0DE");
-        button.Foreground = Brush(selected ? "#087153" : "#313938");
-        button.FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
-        button.ToolTip = selected ? L.T("当前使用的本地识别模型") : installed ? L.T("仅切换语音识别，保留文字整理设置") :
-            mib > 0 ? L.T("确认下载并切换语音识别模型") : L.T("此模型尚未安装");
+        button.ToolTip = !button.IsEnabled?status+"   ·   "+PairName(tag,size):
+            selected ? L.T("当前使用的本地识别模型") : mb==0 ? L.T("仅切换语音识别，保留文字整理设置") :
+            L.T("确认下载并切换语音识别模型");
     }
 
     void Tile(string name, string tag, string detail, string recommended, bool installed)
@@ -244,8 +271,10 @@ internal sealed partial class Panel
 
     void Update(Map state)
     {
-        if(lastState==null && !Get<Expander>("ModelPane").IsExpanded && window.WindowState==WindowState.Normal)
-            window.Height=Math.Min(window.Height,540);
+        if(lastState==null && !Get<Expander>("ModelPane").IsExpanded) {
+            if(state.ContainsKey("plans"))Get<Expander>("ModelPane").IsExpanded=true;
+            else if(window.WindowState==WindowState.Normal)window.Height=Math.Min(window.Height,540);
+        }
         lastState=state;
         Get<ComboBox>("Locale").Visibility=Visibility.Collapsed;
         Get<Expander>("ModelPane").Header=P("模型与服务","Models and services","モデルとサービス");
@@ -281,8 +310,13 @@ internal sealed partial class Panel
         speechSize = speech != null ? (string)speech["size"] : "";
         if (speech != null)
         {
-            SpeechTile("Speech06", "0.6b", L.T("日常"), speech);
-            SpeechTile("Speech17", "1.7b", L.T("备选"), speech);
+            bool sense=((Map)speech["installed"]).ContainsKey("sense");
+            Button("SpeechSense").Visibility=Visible(sense);
+            Label("SpeechHint").Text=(sense?SenseHint()+" ":"")+P("切换识别模型时，保留文字整理设置。",
+                "Changing speech models keeps your editing settings.","音声モデルを切り替えても文章編集の設定は保持されます。");
+            SpeechTile("Speech06", "0.6b", speech);
+            if(sense)SpeechTile("SpeechSense", "sense", speech);
+            SpeechTile("Speech17", "1.7b", speech);
         }
         Button("Four").Visibility = Visible(installed.ContainsKey("4b"));
         if (installed.ContainsKey("4b"))
@@ -290,6 +324,7 @@ internal sealed partial class Panel
         Tile("Seven", "7b", L.T("本地整理"), selected, (bool)installed["7b"]);
         Tile("Fourteen", "14b", L.T("本地整理"), selected, (bool)installed["14b"]);
         Tile("Raw", "raw", L.T("保留原话"), selected, true);
+        UpdatePlans(state);
         Label("EditKey").Text = L.T(state["editKey"].ToString());
         Label("RawKey").Text = L.T(state["rawKey"].ToString());
         bool enabled = (bool)state["enabled"];
@@ -305,6 +340,7 @@ internal sealed partial class Panel
         if (state.ContainsKey("cloud") && (bool)state["cloud"]) {
             state["cloud"]=false;
             Get<Expander>("ModelPane").IsExpanded=true;
+            Get<Expander>("ModelLibrary").IsExpanded=true;
             Tab(true);
             Get<TextBox>("Endpoint").BringIntoView();
             Get<TextBox>("Endpoint").Focus();
@@ -322,7 +358,7 @@ internal sealed partial class Panel
         string status = api ? L.T("API 整理  ·  ") + state["host"] : raw ? L.T("本地  ·  仅转写") :
                               L.T("本地  ·  ") + size.ToUpperInvariant() + L.T(" 整理");
         if (speechSize.Length > 0)
-            status = speechSize.ToUpperInvariant() + L.T(" 识别  ·  ") + status;
+            status = (speechSize=="sense"?VoiceName("sense"):speechSize.ToUpperInvariant()) + L.T(" 识别  ·  ") + status;
         Label("Status").Text = status;
         Label("Status").ToolTip = status;
         Get<Ellipse>("StatusDot").Fill = Brush(api ? "#C47D19" : "#219A6D");
@@ -419,7 +455,7 @@ internal sealed partial class Panel
     void ActivityWave(string phase)
     {
         var wave=Get<Canvas>("Wave");
-        bool busy=phase=="recognizing" || phase=="editing";
+        bool busy=phase=="recognizing" || phase=="editing" || VoiceIndicator.IsLoading(phase);
         for(int j=0;j<wave.Children.Count;j++) {
             var bar=(Rectangle)wave.Children[j];
             bar.RenderTransform=Transform.Identity;
@@ -435,20 +471,91 @@ internal sealed partial class Panel
         }
     }
 
+    // Only fixed event codes live here. No transcripts, clipboard content,
+    // timestamps or window/process identifiers are stored, copied or sent.
+    readonly System.Collections.Generic.List<string> inputCodes=new System.Collections.Generic.List<string>();
+    TextBlock inputSummary;
+    static string InputCode(string status)
+    {
+        switch(status) {
+            case "start":return "F01";
+            case "stop":return "F02";
+            case "focus":return "F03";
+            case "held":return "K01";
+            case "unsafe":return "T01";
+            case "dispatch":return "S01";
+            case "partial":return "S02";
+            case "typed":return "S11";
+            default:return "X01";
+        }
+    }
+    static string InputReason(string code)
+    {
+        switch(code){
+            case "F01":return P("开始时未确认输入框，请先点击输入位置。","Click an input field before recording.","開始時に入力欄を確認できません。先に入力欄を選択してください。");
+            case "F02":return P("停止录音时，输入位置已变或不可用。","Target changed or unavailable at recording stop.","録音終了時に入力先が変わったか、確認できません。");
+            case "F03":return P("发送前未能确认原输入位置。","Could not verify the original field before sending.","送信直前に元の入力欄を確認できません。");
+            case "F04":return P("输入框不可编辑或无法安全核实，剪贴板已保留。","Field is read-only or unverified. Clipboard preserved.","編集不可か未確認のため、クリップボードを保持しました。");
+            case "F05":return P("试写区焦点变化，请复制结果。","Test pad lost focus. Copy the result.","試し入力欄のフォーカスが変わりました。結果をコピーしてください。");
+            case "F06":return P("结果在窗口队列中等待过久，已停止发送。","Result delayed in the UI queue. Not sent.","画面処理の遅延により送信を中止しました。");
+            case "K01":return P("按键或鼠标尚未松开。","A key or mouse button is held.","キーまたはマウスボタンが押されています。");
+            case "T01":return P("内容过长或格式不支持，请复制结果。","Text too long or unsupported. Copy the result.","文字数または形式が未対応です。結果をコピーしてください。");
+            case "C01":return P("剪贴板占用或格式受限，请尝试逐字输入。","Clipboard busy or unsupported. Try typing mode.","クリップボードを使用できません。文字入力をお試しください。");
+            case "C02":return P("剪贴板已变化，已停止粘贴。","Clipboard changed. Paste cancelled.","クリップボードの変更を検出し、貼り付けを中止しました。");
+            case "S01":return P("系统未接收输入，请检查应用权限。","Windows did not accept input. Check app permissions.","Windows が入力を受理しませんでした。権限を確認してください。");
+            case "S02":return P("系统只接收了部分输入，请先核对。","Windows accepted partial input. Check before pasting.","一部の入力だけが受理されました。貼り付ける前に確認してください。");
+            case "S10":return P("Windows 已接收粘贴请求，应用接收情况待核对。","Windows accepted paste. Check the destination app.","Windows が貼り付けを受理しました。入力先を確認してください。");
+            case "S11":return P("Windows 已接收逐字输入，应用接收情况待核对。","Windows accepted typing. Check the destination app.","Windows が文字入力を受理しました。入力先を確認してください。");
+            case "S12":return P("剪贴板已保留，Windows 已接收逐字输入，请核对。","Clipboard kept. Windows accepted typing. Check the destination.","コピー内容を保持し、文字入力を送信しました。入力先を確認してください。");
+            case "S13":return P("已写入随口写试写区。","Inserted in the FewerKeys test pad.","試し入力欄に入力しました。");
+            default:return P("未能确认输入，请核对目标位置。","Could not confirm input. Check the destination.","入力を確認できません。入力先を確認してください。");
+        }
+    }
+    void InputDiagnostics(StackPanel stack)
+    {
+        var box=new Expander{Header=P("输入诊断","Input diagnostics","入力診断"),Margin=new Thickness(0,6,0,4)};
+        var contents=new StackPanel{Margin=new Thickness(16,2,0,0)};
+        box.Content=contents;
+        stack.Children.Add(box);
+        Line(contents,P("仅在内存保留最近 5 次状态，最新在上。反馈只需提供代码。没有文字时，先核对输入框再换输入方式。",
+            "Last 5 events in memory, newest first. Share just the code. If text is missing, check focus, then try another input method.",
+            "直近 5 件の状態をメモリ内のみで保持します。新しい順です。報告にはコードだけをお知らせください。"),13);
+        inputSummary=Line(contents,"",13);
+        RefreshInputDiagnostics();
+    }
+    void RefreshInputDiagnostics()
+    {
+        if(inputSummary==null)return;
+        inputSummary.Text=inputCodes.Count==0 ? P("本次启动后暂无输入。","No input this session.","今回の入力はまだありません。") :
+            String.Join(Environment.NewLine,inputCodes.ConvertAll(code=>code+"  "+InputReason(code)));
+    }
+    string RecordInput(string code)
+    {
+        inputCodes.Insert(0,code);
+        if(inputCodes.Count>5)inputCodes.RemoveAt(5);
+        RefreshInputDiagnostics();
+        return code+"  "+InputReason(code);
+    }
+
     static string DeliveryIssue(Delivery.Problem failure)
     {
         switch(failure) {
-            case Delivery.Problem.Clipboard:
-                return P("剪贴板占用或格式受限，请复制结果","Clipboard busy or unsupported. Copy the result.","クリップボードを使用できません。結果をコピーしてください。");
-            case Delivery.Problem.Locked:
-                return P("无法核实输入框，已保留剪贴板","Could not verify the field. Clipboard kept.","入力欄を確認できません。コピー内容は保持しました。");
-            case Delivery.Problem.Shortcut:
-                return P("按键尚未松开，请复制结果","A key is still held. Copy the result.","キーが押されています。結果をコピーしてください。");
-            case Delivery.Problem.Dispatch:
-                return P("输入可能不完整，请先核对目标位置","Input may be incomplete. Check the target first.","入力が不完全な可能性があります。入力先を確認してください。");
-            default:
-                return P("输入位置已变或不可用，请复制结果","Input target changed or unavailable. Copy the result.","入力先を確認できません。結果をコピーしてください。");
+            case Delivery.Problem.Clipboard:return "C01";
+            case Delivery.Problem.Changed:return "C02";
+            case Delivery.Problem.Locked:return "F04";
+            case Delivery.Problem.Shortcut:return "K01";
+            case Delivery.Problem.Dispatch:return "S01";
+            case Delivery.Problem.Partial:return "S02";
+            case Delivery.Problem.Unsafe:return "T01";
+            default:return "F03";
         }
+    }
+
+    // Count only delay in the desktop message queue, not ASR or editing.
+    // A stale request must not be pasted into a field the user resumed editing.
+    static bool FreshDelivery(int now,int queued)
+    {
+        return unchecked((uint)(now-queued))<2000u;
     }
 
     void Voice(Map data, bool preview)
@@ -463,7 +570,7 @@ internal sealed partial class Panel
             padTarget = window.IsActive && pad.IsKeyboardFocused && !setup;
             feedback.Recording(padTarget);
             recordingTarget = null;
-            if (!preview && !window.IsActive && data.ContainsKey("hwnd") && journal.PasteAll) {
+            if (!preview && data.ContainsKey("hwnd") && journal.PasteAll) {
                 recordingTarget = new Delivery(data,new System.Windows.Interop.WindowInteropHelper(window).Handle);
                 recordingTarget.StartCheck();
             }
@@ -491,24 +598,33 @@ internal sealed partial class Panel
             if (!inserted) feedback.Stop();
             if (!preview) {
                 target = null;
+                string code = inserted ? "S13" : data.ContainsKey("deliveryStatus") ?
+                    InputCode(data["deliveryStatus"] as string) :
+                    data.ContainsKey("insert") && Object.Equals(data["insert"],true) ? "F05" : null;
                 if (!inserted && phase=="done" && data.ContainsKey("hwnd")) {
                     target = new Delivery(data,new System.Windows.Interop.WindowInteropHelper(window).Handle);
                     if (data.ContainsKey("paste") && (bool)data["paste"]) {
                         bool checkedAtStart = target.SameHandles(recordingTarget);
                         if (checkedAtStart) target=recordingTarget;
-                        bool fallback=checkedAtStart && journal.PasteAll && !journal.PasteOnly;
-                        if ((recordingTarget!=null && !checkedAtStart) ||
-                            !target.Paste(Delivery.Inline(text),allowTyping:fallback)) {
-                            note=DeliveryIssue(target.Failure);
+                        bool fallback=journal.PasteAll && !journal.PasteOnly;
+                        if(data.ContainsKey("queuedTick") && !FreshDelivery(Environment.TickCount,(int)data["queuedTick"])) {
+                            code="F06";
                             phase="error"; target=null;
-                        } else note=target.Typed ?
-                            P("已保留剪贴板，改用逐字输入，请核对","Clipboard preserved. Check the typed text.","クリップボードを保持しました。入力結果を確認してください。") :
-                            L.T("已请求粘贴，请核对");
+                        } else if (!checkedAtStart || !target.Paste(Delivery.Inline(text),allowTyping:fallback)) {
+                            code=DeliveryIssue(target.Failure);
+                            phase="error"; target=null;
+                        } else code=target.Typed ? "S12" : "S10";
                     }
+                }
+                if(code!=null) {
+                    string diagnostic=RecordInput(code);
+                    if(!inserted)note=diagnostic;
                 }
                 Remember(text,original,inserted,phase=="error");
             }
             ShowResult(text, original, suggestion, previewOnly, phase == "error");
+            if(!preview && phase=="error" && inputCodes.Count>0 && inputCodes[0]=="S02")
+                Label("ResultLabel").Text=P("可能仅输入了部分内容，请先核对","Partial input possible. Check first.","一部のみ入力された可能性があります。先に確認してください。");
             if (previewOnly && String.IsNullOrWhiteSpace(note)) note = L.T("多行结果请复制后粘贴。");
             if (hasSuggestion && String.IsNullOrWhiteSpace(note)) note = L.T("已保留原文，请核对 AI 建议。");
         }
@@ -538,6 +654,7 @@ internal sealed partial class Panel
                 indicator.Show(window,"idle");
                 Bubble();
             } else indicator.Show(window, phase,data.ContainsKey("limit")?Convert.ToInt32(data["limit"]):90);
+            UpdateHints(phase,data.ContainsKey("edgeRisk") ? data["edgeRisk"] as string : null);
         }
     }
 
@@ -557,6 +674,7 @@ internal sealed partial class Panel
         if (exiting) return;
         switch ((string)data["op"])
         {
+            case "shortcutPicked": if(shortcutFeedback!=null)shortcutFeedback(data); break;
             case "welcome": Welcome(data);break;
             case "rewrite": Rewritten(data); break;
             case "show":
@@ -603,6 +721,7 @@ internal sealed partial class Panel
             while ((line = input.ReadLine()) != null)
             {
                 Map data = decoder.Deserialize<Map>(line);
+                if(data.ContainsKey("paste"))data["queuedTick"]=Environment.TickCount;
                 window.Dispatcher.BeginInvoke(new Action(delegate { Receive(data); }));
             }
         }
@@ -674,6 +793,7 @@ internal sealed partial class Panel
             else
             {
                 var state = new Map(fixture);
+                if (mode=="downloads" || mode=="compact")state.Remove("plans"); // legacy protocol
                 if (mode == "downloads")
                 {
                     state["size"] = "raw";

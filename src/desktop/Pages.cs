@@ -56,50 +56,109 @@ internal sealed partial class Panel
         Get<StackPanel>("WorkspaceBody").Children.Clear();
         Button("Journal").Content=P("历史记录","History","履歴");
     }
+    Action<Map> shortcutFeedback;
+    void PickShortcut(string title,Action<string,string> picked,Action<string> error)
+    {
+        if(listening){error("busy");return;}
+        var stack=new StackPanel{Margin=new Thickness(24)};
+        var dialog=new Window{Owner=window,Title=title,Width=434,Content=stack,ShowInTaskbar=false,
+            SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        string token=Guid.NewGuid().ToString("N");
+        var heading=Line(stack,P("正在准备…","Getting ready…","準備中…"),19);
+        Line(stack,P("按下想用的键或组合键，再全部松开。比如右 Ctrl、F8 或 Ctrl+Shift+J。",
+            "Press your shortcut and release all keys. Try Right Ctrl, F8 or Ctrl+Shift+J.",
+            "キーを押し、すべて離してください。例：右 Ctrl、F8、Ctrl+Shift+J。"));
+        Line(stack,P("Esc 取消。切换窗口或等待 15 秒也会取消。","Esc, switching windows or waiting 15 seconds cancels.",
+            "Esc、ウィンドウの切り替え、または 15 秒の経過でキャンセルします。"),13);
+        ActionButton(stack,P("取消","Cancel","キャンセル"),dialog.Close).HorizontalAlignment=HorizontalAlignment.Right;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};
+        timer.Tick+=delegate{dialog.Close();};
+        shortcutFeedback=delegate(Map answer){
+            if((string)answer["ticket"]!=token)return;
+            var code=answer["code"] as string;
+            var label=answer["label"] as string;
+            if(label=="ready"){heading.Text=P("请按快捷键","Press a shortcut","キーを押してください");return;}
+            if(code!=null)picked(code,L.T(label));
+            else if(label!="cancel")error(label);
+            dialog.Close();
+        };
+        dialog.ContentRendered+=delegate {
+            timer.Start();
+            Send(new {op="shortcutPick",ticket=token,hwnd=new WindowInteropHelper(dialog).Handle.ToInt64()});
+        };
+        dialog.PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){
+            e.Handled=true;
+            if(e.Key==System.Windows.Input.Key.Escape)dialog.Close();
+        };
+        bool closing=false;
+        dialog.Closing+=delegate{closing=true;};
+        dialog.Deactivated+=delegate{if(!closing && dialog.IsVisible)dialog.Close();};
+        try{dialog.ShowDialog();}
+        finally{
+            timer.Stop();
+            shortcutFeedback=null;
+            Send(new {op="shortcutCancel"});
+        }
+    }
     void ShortcutSettings(StackPanel stack)
     {
         Line(stack,P("听写快捷键","Dictation shortcuts","音声入力キー"),19);
         // Older clients without editable bindings still show their actual keys.
-        if(!lastState.ContainsKey("keyChoices")) {
+        if(!lastState.ContainsKey("editBinding")) {
             Line(stack,Label("EditKey").Text+"  "+Label("EditLabel").Text+"      "+Label("RawKey").Text+
                 P("  原文输入      Esc  取消录音","  Original      Esc  Cancel","  原文入力      Esc  キャンセル"));
             return;
         }
-        var choices=(Map)lastState["keyChoices"];
-        var codes=choices.Keys.ToArray();
-        var labels=codes.Select(k=>L.T((string)choices[k])).ToArray();
         var row=new WrapPanel();stack.Children.Add(row);
-        Func<string,string,ComboBox> picker=(title,binding)=>{
+        var msg=Line(stack,"",13);
+        Action<string> error=delegate(string reason){
+            msg.Foreground=Brush("#A14424");
+            msg.Visibility=Visibility.Visible;
+            if(reason=="typing")msg.Text=P("为避免影响打字，请加上 Ctrl、Alt 或 Win。",
+                "Include Ctrl, Alt or Win to avoid interrupting typing.","文字入力との重複を避けるため、Ctrl、Alt または Win を追加してください。");
+            else if(reason=="altgr")msg.Text=P("请用左 Alt 录入 Ctrl+Alt 组合，避免与 AltGr 打字冲突。",
+                "Use Left Alt with Ctrl to avoid an AltGr typing conflict.","AltGr 入力と重なるため、Ctrl と左 Alt をお使いください。");
+            else if(reason=="reserved")msg.Text=P("这个键用于系统操作或常用编辑功能，请换一组。",
+                "This shortcut is reserved for the system or editing. Try another.","システムや編集操作用のキーです。他のキーをお試しください。");
+            else if(reason=="busy")msg.Text=P("请先结束录音或完成服务设置。","Finish recording or service setup first.","録音またはサービス設定を完了してください。");
+            else msg.Text=P("暂不支持这个键，请尝试其他快捷键。","Unsupported key. Try another shortcut.","このキーは使用できません。他のキーをお試しください。");
+        };
+        Action changed=null;
+        Func<string,string,string,Button> picker=(title,binding,key)=>{
             var group=new StackPanel{Orientation=Orientation.Horizontal};
             row.Children.Add(group);
             Line(group,title).VerticalAlignment=VerticalAlignment.Center;
-            var menu=new ComboBox{ItemsSource=labels,SelectedIndex=Array.IndexOf(codes,(string)lastState[binding]),
-                Width=118,Height=33,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(8,4,16,4)};
-            System.Windows.Automation.AutomationProperties.SetName(menu,title);
-            group.Children.Add(menu);
-            return menu;
+            Button cap=null;
+            cap=ActionButton(group,L.T((string)lastState[key]),delegate{
+                PickShortcut(title,delegate(string code,string label){
+                    cap.Tag=code;cap.Content=label;changed();
+                },error);
+            });
+            cap.Tag=lastState[binding];cap.MinWidth=105;
+            cap.Margin=new Thickness(8,4,16,4);
+            cap.Background=Brush("#F8FCFA");cap.BorderBrush=Brush("#B3CFC5");
+            cap.ToolTip=P("点击并按新快捷键","Click and press a new shortcut","クリックして新しいキーを押す");
+            System.Windows.Automation.AutomationProperties.SetName(cap,title);
+            return cap;
         };
-        var edit=picker(P("智能整理","AI edit","AI 整理"),"editBinding");
-        var raw=picker(P("原文输入","Original","原文入力"),"rawBinding");
-        var msg=Line(stack,"",13);
+        var edit=picker(P("智能整理","AI edit","AI 整理"),"editBinding","editKey");
+        var raw=picker(P("原文输入","Original","原文入力"),"rawBinding","rawKey");
         Action<string,string> submit=(first,second)=>{
             row.IsEnabled=false;
             Send(new {op="shortcuts",edit=first,raw=second});
         };
         var apply=ActionButton(row,P("应用","Apply","適用"),
-            delegate{submit(codes[edit.SelectedIndex],codes[raw.SelectedIndex]);});
+            delegate{submit((string)edit.Tag,(string)raw.Tag);});
         ActionButton(row,P("恢复默认","Reset","既定に戻す"),delegate{submit("alt_right","ctrl_right");});
-        Action changed=delegate{
-            bool duplicate=edit.SelectedIndex==raw.SelectedIndex;
-            apply.IsEnabled=!duplicate && edit.SelectedIndex>=0 && raw.SelectedIndex>=0 &&
-                (codes[edit.SelectedIndex]!=(string)lastState["editBinding"] ||
-                 codes[raw.SelectedIndex]!=(string)lastState["rawBinding"]);
+        changed=delegate{
+            bool duplicate=Object.Equals(edit.Tag,raw.Tag);
+            apply.IsEnabled=!duplicate &&
+                (!Object.Equals(edit.Tag,lastState["editBinding"]) || !Object.Equals(raw.Tag,lastState["rawBinding"]));
             msg.Foreground=Brush("#A14424");
             msg.Text=duplicate?P("请为两种操作选择不同的键。","Choose two different keys.","別々のキーを選択してください。"):"";
             msg.Visibility=Visible(duplicate);
         };
-        edit.SelectionChanged+=delegate{changed();};
-        raw.SelectionChanged+=delegate{changed();};
         changed();
         if(lastState.ContainsKey("shortcutResult")) {
             string result=(string)lastState["shortcutResult"];
@@ -112,9 +171,9 @@ internal sealed partial class Panel
             else if(result=="temporary")msg.Text=P("保存失败，新快捷键仅本次有效。","Could not save. New shortcuts apply to this session only.","保存失敗。今回は新しいキーを使用します。");
             else msg.Text=P("快捷键已被占用或不可用，仍使用原设置。","A key is in use or unavailable. Previous shortcuts retained.","キーが使用中か無効です。元の設定を維持します。");
         }
-        Line(stack,P("单独轻按开始，再按同一个键结束。Esc 取消录音。选用 F 键会占用对应的单键功能。",
-            "Tap once to start, again to stop. Esc cancels. Selected F keys are reserved while FewerKeys runs.",
-            "単独で押すと開始、再度押すと終了。Esc でキャンセル。選んだ F キーは起動中に専用になります。"),13);
+        Line(stack,P("点击键帽，按新快捷键，松开后点“应用”。再按一次结束录音，Esc 取消。请避开其他软件的常用快捷键。",
+            "Click a key, press and release the new shortcut, then apply. Repeat to stop recording. Esc cancels. Avoid shortcuts used by other apps.",
+            "キーをクリックし、新しいキーを押して離し、適用します。再度押すと録音終了、Esc でキャンセル。他のアプリと重なるキーは避けてください。"),13);
     }
     void SettingsPage()
     {
@@ -154,6 +213,15 @@ internal sealed partial class Panel
         Line(stack,P("粘贴会临时使用剪贴板。选“优先粘贴”时，遇到图片、文件或富文本会保留剪贴板，核对输入框后尝试逐字输入。",
             "Paste uses the clipboard briefly. Prefer paste keeps images, files and rich text intact and tries typing in the original verified field.",
             "貼り付け時はクリップボードを一時使用します。貼り付け優先では画像・ファイル・書式付き文字を保持し、元の入力欄を確認できた場合に文字入力を試みます。"),13);
+        var loadTip=new CheckBox { Content=P("模型加载较慢时显示说明","Explain slower model loading","モデルの読み込みに時間がかかるときに説明を表示"),
+            IsChecked=!journal.HideLoadTip,Margin=new Thickness(0,12,0,4) };
+        var edgeTip=new CheckBox { Content=P("提醒我检查可能没录全的开头或结尾","Warn about possibly cut-off speech","録音の冒頭や末尾が欠けた可能性を通知"),
+            IsChecked=!journal.HideEdgeTip,Margin=new Thickness(0,6,0,4) };
+        loadTip.Click+=delegate { SaveTipChoice(false,loadTip.IsChecked!=true); };
+        edgeTip.Click+=delegate { SaveTipChoice(true,edgeTip.IsChecked!=true); };
+        loadToggle=loadTip;edgeToggle=edgeTip;
+        stack.Children.Add(loadTip);stack.Children.Add(edgeTip);
+        InputDiagnostics(stack);
         Line(stack,P("历史与隐私","History and privacy","履歴とプライバシー"),19).Margin=new Thickness(0,16,0,6);
         Line(stack,P("最多 20 条 · 只在本机加密保存文字 · 不存录音","Last 20 · encrypted locally · no audio saved","最新20件 · 端末内でテキストを暗号化 · 録音は保存しません"),13);
         var options=new WrapPanel();stack.Children.Add(options);
@@ -234,6 +302,7 @@ internal sealed partial class Panel
     {
         Get<ComboBox>("Locale").Visibility=Visibility.Visible;
         var stack=Page();
+        if(data.ContainsKey("plans") && RenderPlans(stack,data,true))return;
         Line(stack,P("欢迎使用随口写","Welcome to FewerKeys","こえうちへようこそ"),25);
         var hw=(Map)data["hardware"];
         var installed=(Map)data["installed"];

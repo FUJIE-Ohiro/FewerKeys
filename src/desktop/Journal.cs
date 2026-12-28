@@ -20,6 +20,7 @@ internal sealed class Journal
     public string Language = "zh";
     public bool PasteAll = true;
     public bool PasteOnly;
+    public bool HideLoadTip, HideEdgeTip;
     public bool Failed;
     readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
     readonly string file, settings;
@@ -37,6 +38,8 @@ internal sealed class Journal
                 int n = Convert.ToInt32(prefs["hours"]);
                 if (Options.Contains(n)) Hours = n;
                 PasteAll = !prefs.ContainsKey("pasteAllApps") || (bool)prefs["pasteAllApps"];
+                HideEdgeTip = prefs.ContainsKey("hideEdgeTip") && Object.Equals(prefs["hideEdgeTip"],true);
+                HideLoadTip = prefs.ContainsKey("hideLoadTip") && Object.Equals(prefs["hideLoadTip"],true);
                 PasteOnly = PasteAll && prefs.ContainsKey("pasteOnly") && (bool)prefs["pasteOnly"];
             }
             if (File.Exists(file)) {
@@ -61,7 +64,7 @@ internal sealed class Journal
     {
         try {
             Write(settings,Encoding.UTF8.GetBytes(serializer.Serialize(new {
-                language = Language, hours = Hours, pasteAllApps = PasteAll, pasteOnly = PasteOnly })));
+                language = Language, hours = Hours, pasteAllApps = PasteAll, pasteOnly = PasteOnly, hideLoadTip = HideLoadTip, hideEdgeTip = HideEdgeTip })));
         } catch { Failed = true; }
     }
     public bool Expired(Entry item, DateTime now)

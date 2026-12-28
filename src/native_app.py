@@ -19,15 +19,15 @@ if __name__ == '__main__':
         Path(os.environ['LOCALAPPDATA']) / 'LocalVoiceNative')
 
 from build_desktop import ensure_built
-from components import Cancelled, install_model
-from config import HOME, MEMORY, ROOT
+from components import Cancelled, editor_bytes, install_model
+from config import HOME, MEMORY, MODEL_REPOS, ROOT
 from desktop_bridge import Desktop
 from dictation import Dictation
-from hardware import recommend
+import plans
 from native_edit import refine
-from native_assets import prepare, ready, selected, speech_state, switch_speech, weights
+from native_assets import SIZES, prepare, ready, selected, speech_bytes, speech_state, switch_speech, weights
 from native_speech import Recognizer
-from session import Session, saved_model
+from session import Session, local_editor, saved_model
 from usage import Activity, write_json
 import secrets
 from vram_budget import Budget, DriverMemory
@@ -55,31 +55,39 @@ def single_instance():
 class NativeSession(Session):
     def __init__(self, *, live_budget=False):
         self.live_budget = live_budget
+        self.speech_size = selected()
         # Keep the pre-P0 preference intact for users rolling back to the old EXE.
         path = DATA / 'native-editor.json'
         super().__init__(SETTINGS, preferences=path)
         if not path.exists() and (legacy := saved_model()) in self.advice['options']:
             self.preference = legacy
-            from session import local_editor
             self.current = local_editor(legacy)
-        self.speech_size = selected()
         self.grant = secrets.token_hex(16)
         self.shortcut_ids = DEFAULT_SHORTCUTS
 
     @property
     def default_local(self):
-        # A temporary VRAM shortage at startup should not pin a saved
-        # local editor to raw mode for the whole session. The live budget
-        # will reassess at dictation time. Keep hardware and installation constraints.
+        # Respect explicit choices on every start, including SenseVoice + 4B
+        # on 6 GiB cards. Transient load is reassessed before each utterance.
         if self.preference == 'raw':
             return 'raw'
-        if (self.live_budget and self.preference not in self.advice['options']
-                and self.installed.get(self.preference)):
-            capacity = dict(self.hardware, free_vram_gib=self.hardware.get('vram_gib'))
-            fit = recommend(capacity, self.installed)
-            if self.preference in (fit['selected'], *fit['alternatives']):
+        if self.installed.get(self.preference):
+            if plans.blocked(self.hardware, self.speech_size, self.preference, 0):
+                return 'raw'
+            free = self.hardware.get('free_vram_gib')
+            if (self.live_budget or self.preference in self.advice['options'] or
+                    (self.speech_size == 'sense' and free is not None and
+                     Budget.permits(free, self.preference))):
                 return self.preference
+            return 'raw'
         return super().default_local
+
+    def catalog(self, downloads):
+        missing = [s for s in MODEL_REPOS if self.hardware.get('cuda') and
+                   not self.installed[s] and s not in downloads]
+        return plans.describe(self.hardware, {s: speech_bytes(s) for s in SIZES},
+                              {s: 0 if self.installed[s] else editor_bytes(s) for s in MODEL_REPOS},
+                              unavailable=missing)
 
     def warm(self, activity):
         # Selecting a model changes a preference. Allocate it only after a tap
@@ -88,9 +96,20 @@ class NativeSession(Session):
 
     def state(self, *args, **kwargs):
         edit, raw = self.shortcut_ids
-        return dict(super().state(*args, **kwargs), speech=speech_state(self.speech_size), grant=self.grant,
-                    editBinding=edit, rawBinding=raw, editKey=SHORTCUTS[edit][1], rawKey=SHORTCUTS[raw][1],
-                    keyChoices={code: pair[1] for code, pair in SHORTCUTS.items()})
+        state = super().state(*args, **kwargs)
+        return dict(state, speech=speech_state(self.speech_size),
+                    plans=self.catalog(state['downloads']), grant=self.grant,
+                    editBinding=edit, rawBinding=raw, editKey=SHORTCUTS[edit][1], rawKey=SHORTCUTS[raw][1])
+
+
+def valid_plan(state, speech, editor):
+    if speech not in SIZES or editor not in (*MODEL_REPOS, 'raw', 'api'):
+        return False
+    if editor not in ('api', 'raw') and not (
+            state['installed'].get(editor) or editor in state['downloads']):
+        return False
+    return any(row['speech'] == speech and row['editor'] == editor and row['allowed']
+               for row in state['plans']['custom'])
 
 
 class Application:
@@ -102,6 +121,7 @@ class Application:
         self.activity = Activity(DATA, MEMORY)
         self.edit_lock = threading.Lock()
         self.accept_keys = threading.Event()
+        self.picking = threading.Event()
 
     def stopped(self):
         return self.quit.is_set() or not self.panel.ready.is_set()
@@ -113,10 +133,14 @@ class Application:
         elif op == 'retry':
             self.retry.set()
         elif op != 'ready':
+            if op == 'shortcutPick':
+                self.picking.set()  # gate the handoff to the worker as well
+            elif op == 'shortcutCancel':
+                self.picking.clear()
             self.commands.put(message)
 
     def hotkey(self, key):
-        if self.accept_keys.is_set():
+        if self.accept_keys.is_set() and not self.picking.is_set():
             self.commands.put((time.monotonic(), key))
 
     def progress(self, text, percent, error=False):
@@ -145,10 +169,7 @@ class Application:
                 write_json(DATA / 'onboarded.json', {'version': 1})
                 return False
             speech, editor = plan.get('speech'), plan.get('editor')
-            if speech not in ('0.6b', '1.7b') or editor not in ('4b', '7b', '14b', 'raw', 'api'):
-                continue
-            if editor not in ('api', 'raw') and not (
-                    state['installed'].get(editor) or editor in state['downloads']):
+            if not valid_plan(state, speech, editor):
                 continue
             while not self.stopped():
                 self.retry.clear()
@@ -183,6 +204,9 @@ class Application:
                 answer['reason'] = 'memory'
             else:
                 try:
+                    if editor.size in MODEL_REPOS:
+                        self.voice.prepare_editor(editor)
+                        self.voice.notify('editing', '正在本机整理…')
                     result = refine(editor, source, retry=True)
                     answer.update(reason=result.reason, text=result.suggestion or result.text)
                     if editor.size != 'api':
@@ -224,8 +248,58 @@ class Application:
                 result = 'temporary'
         self.panel.send(dict(self.session.state(), shortcutResult=result))
 
+    def pick_shortcut(self, message):
+        ticket = message.get('ticket')
+        if not isinstance(ticket, str) or len(ticket) > 64:
+            return
+        def reply(code, label):
+            # Hook callbacks must never block on the UI pipe.
+            self.commands.put(dict(op='shortcutPicked', ticket=ticket, code=code, label=label))
+        if (self.voice.recording or self.session.pending or not message.get('hwnd')
+                or not self.io.hotkeys.pick(message['hwnd'], self.panel.pid, reply)):
+            reply(None, 'busy')
+        else:
+            self.panel.send(dict(op='shortcutPicked', ticket=ticket, code=None, label='ready'))
+
+    def apply_plan(self, speech, editor):
+        """Only change the active pair once both downloads and checks succeed."""
+        session, send = self.session, self.panel.send
+        session.cancel()
+        state = session.state()
+        if editor == 'api' or not valid_plan(state, speech, editor):
+            return send(session.state('请重新检测已安装的模型。'))
+        send(session.state(busy=True))
+        if not state['speech']['installed'][speech]:
+            prepare(self.progress, self.quit, speech)
+        if self.stopped():
+            return
+        if editor != 'raw' and not state['installed'][editor]:
+            install_model(editor, self.progress, self.quit)
+        if self.stopped():
+            return
+        target = local_editor(editor)
+        if editor != 'raw' and not target.available:
+            return send(session.state('未找到模型或运行库。请检查本地安装。'))
+        # The worker already joined all preloads and is the only writer. Free
+        # the old GPU editor before opening speech. Keep an API session intact
+        # until the local speech model has passed its load check.
+        if session.process is not None and speech != session.speech_size:
+            session.close()
+        warning = switch_speech(self.voice.speech, speech)
+        session.speech_size = speech
+        session.grant = secrets.token_hex(16)
+        note = session.switch(target, self.activity, remember=True)
+        session.refresh()
+        return send(session.state(note or warning))
+
     def configure(self, message):
         send = self.panel.send
+        if message.get('op') == 'shortcutPick':
+            return self.pick_shortcut(message)
+        if message.get('op') == 'shortcutPicked':
+            return send(message)
+        if message.get('op') == 'shortcutCancel':
+            return self.io.hotkeys.pick()
         if message.get('op') == 'shortcuts':
             return self.configure_shortcuts(message)
         if message.get('op') == 'delivery':
@@ -240,9 +314,13 @@ class Application:
         self.voice.settle()
         if self.stopped():
             return
+        if message.get('op') == 'plan':
+            return self.apply_plan(message.get('speech'), message.get('editor'))
         if message.get('op') in ('speech', 'downloadSpeech'):
             self.session.cancel()
             size = message.get('size')
+            if not valid_plan(self.session.state(), size, self.session.current.size):
+                return send(self.session.state('请重新检测已安装的语音模型。'))
             send(self.session.state(busy=True))
             if message['op'] == 'downloadSpeech':
                 if size not in speech_state(self.session.speech_size)['downloads']:
@@ -254,7 +332,11 @@ class Application:
                 self.session.close()
             note = switch_speech(self.voice.speech, size)
             self.session.speech_size = size
+            self.session.refresh()
             return send(self.session.state(note))
+        if message.get('op') in ('download', 'local'):
+            if not valid_plan(self.session.state(), self.session.speech_size, message.get('size')):
+                return send(self.session.state('请重新检测已安装的模型。'))
         if message.get('op') == 'download':
             size = message.get('size')
             if size not in self.session.state()['downloads']:
@@ -374,7 +456,6 @@ def package_check():
 def audio_check(path, size=None):
     """Exercise the frozen local pipeline on an explicit test WAV. No live input or API."""
     import wave
-    from session import local_editor
     with wave.open(path, 'rb') as wav:
         if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
             raise ValueError('需要 16 kHz、单声道、16 位 PCM WAV。')

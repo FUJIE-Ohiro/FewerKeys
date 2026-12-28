@@ -11,6 +11,8 @@ FewerKeys 的项目代码采用 [MIT](https://opensource.org/license/mit) 许可
 
 ## 用户首次运行或手动选装时下载
 
+- [SenseVoice Small 和 sherpa-onnx](docs/sensevoice.md) 为可选 CPU 语音识别组件。该说明列出权重、运行库、ONNX Runtime 的来源与许可。
+
 - 语音引擎为 [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0)，由 Handy 团队维护，MIT，© 2026 The transcribe.cpp authors。语音识别使用 [Qwen3-ASR 0.6B](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) 或 [1.7B](https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf) 社区量化权重。
 - 本地文字推理使用 [llama.cpp b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)，MIT，及 [NVIDIA CUDA 12.4 运行库](https://docs.nvidia.com/cuda/archive/12.4.1/eula/index.html)。
 - 可选文字模型包括 [Qwen3 4B Instruct 2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)、[Qwen2.5 7B Instruct](https://huggingface.co/lmstudio-community/Qwen2.5-7B-Instruct-GGUF) 与 [Qwen3 14B](https://huggingface.co/lmstudio-community/Qwen3-14B-GGUF)。使用或再次分发权重前，请核对相应模型与量化文件的许可、署名和使用条件。

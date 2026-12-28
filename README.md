@@ -4,7 +4,7 @@
 
 在微信、邮件或文档里直接说话。Windows 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
 
-**[前往 GitHub 下载 P6.1 Basic · Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
+**[前往 GitHub 下载 P8.2 Basic · Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
@@ -22,7 +22,7 @@
 
 ## 下载与升级
 
-1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic)的 **Assets** 中选择 `FewerKeys-P6.1-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p6.1-basic/FewerKeys-P6.1-Basic-Windows-x64.zip)。
+1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)的 **Assets** 中选择 `FewerKeys-P8.2-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p8.2-basic/FewerKeys-P8.2-Basic-Windows-x64.zip)。
 2. 完整解压，保留 `_internal` 文件夹，双击 `FewerKeys.exe`。无需另外安装 Python、Handy 或 LM Studio。
 3. 选择简体中文、English 或日本語，按硬件推荐选择模式。确认后才会从 GitHub 和 Hugging Face 下载缺少的组件。ZIP 不含模型。
 
@@ -30,16 +30,20 @@
 
 | 桌面模式 | 用途 | 首次下载估算 |
 | --- | --- | --- |
-| 轻量 | 仅在本机转写，未启用文字整理时整理键也输出原文 | 约 0.87 GB |
-| 智能 | 本机识别和 4B 文字整理，适合有足够显存的 NVIDIA 显卡 | 共约 4.15 GB |
-| 云端 | 本机识别，使用自己配置的兼容 API 整理文字 | 约 0.87 GB |
-| 自定义 | 选择 0.6B 或 1.7B 语音模型，按硬件情况选装文字模型 | 以界面显示为准 |
+| 标准智能 | Qwen3-ASR 0.6B + 本地 Qwen3 4B 整理 | 约 4.15 GB |
+| 省显存智能 | [SenseVoice Small](docs/sensevoice.md) 用 CPU 识别，4B 仍需适配的 NVIDIA 显卡 | 约 3.45 GB |
+| 轻量听写 | 仅 SenseVoice Small 本机转写，适合普通电脑 | 约 172 MB |
+| 自定义 | 选择 SenseVoice、Qwen3-ASR 0.6B 或 1.7B，搭配本地整理、仅转写或个人 API | 按选择和已有组件计算 |
+
+首次启动会根据内存、显存和磁盘空间给出推荐。打开「模型与服务 → 其他组合」可更换方案，也可从「模型库与个人 API」单独选择。Basic 使用[公开的基础整理指令](assets/basic.txt)，重新安装或切换语音模型不会改变这份指令。
 
 ## 快捷键与自动输入
 
 把光标放进输入框。默认轻按 **右 Alt** 开始智能整理，或按 **右 Ctrl** 输入原文。松开后说话，再按同一个键结束。**Esc** 取消录音。
 
-- 在「设置 → 听写快捷键」为两种操作分别选择右 Alt、右 Ctrl、右 Shift 或 F1 至 F11，选两个不同的键后点「应用」。若右 Alt 被键盘当作 AltGr，可换其他键。选用的功能键会占用原来的单键操作。点「恢复默认」可还原。
+- 在「设置 → 听写快捷键」点键帽，按下单键或组合键并松开，再点「应用」。若右 Alt 被当作 AltGr，建议换键。请避开其他软件常用快捷键。
+- 金色叠层表示正在加载本地模型。若检测到录音首尾可能没录全，浮窗偶尔会提醒你核对。检测只分析本次录音的声音强弱，可能误判，不会自动补字。两类提示可在设置中分别关闭。
+- 「设置 → 输入诊断」显示最近五次输入状态，仅保留在内存中。系统接收输入请求后，请确认目标应用实际出现文字再决定是否重试。
 - 每段最长 90 秒，最后 15 秒变色提醒，到时自动转写。音量条随声音起伏，圆环转动表示识别，星光闪动表示整理。等候期间请保持光标在原输入框。程序不会替你按回车发送。
 - 「设置 → 输入方式」默认优先粘贴。遇到剪贴板暂时占用或按键还未松开时，程序会短暂等待。图片、文件或富文本会保留在剪贴板里，可确认原输入框时会尝试逐字输入。
 - 不想自动切换到逐字输入时，选「仅整段粘贴」。应用禁止粘贴时，可选「逐字输入」。焦点改变或无法确认目标时，请先检查已输入的内容，再从浮窗复制需要的文字。部分聊天和网页共用一个输入控件，切换会话可能无法识别。请避免在密码框或终端使用。
@@ -64,7 +68,9 @@
 
 FewerKeys (formerly LocalVoice) keeps your existing models, preferences and local history.
 
-[Download P6.1 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+[Download P8.2 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+
+New in P8.2 Basic · Hardware-based recommendations, optional SenseVoice Small for CPU dictation, a local model loading indicator and occasional timing hints. Both hints can be disabled in Settings.
 
 Under **Assets**, choose the Windows ZIP. Quit any previous version from the system tray, extract the entire archive to a new folder and start `FewerKeys.exe`. Choose English, then select your models. Python is included. Both transcription and editing can run offline. If you use your own API, only the text to edit goes to your provider.
 
@@ -76,7 +82,9 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 
 FewerKeys（こえうち、旧 LocalVoice）は、既存のモデルや設定、端末内の履歴を引き継ぎます。
 
-[Windows x64 版 P6.1 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+[Windows x64 版 P8.2 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+
+P8.2 Basic では PC に合わせた推奨構成、CPU で動く SenseVoice Small、モデル読み込み表示、録音の冒頭と末尾のヒントを追加しました。各ヒントは設定でオフにできます。
 
 **Assets** の Windows 版 ZIP を選びます。旧版はタスクトレイから終了し、新しいフォルダーにすべて展開して `FewerKeys.exe` を起動してください。日本語を選んでモデルを取得すると、音声認識と文章整理をオフラインで使えます。Python の追加インストールは不要です。自分の API を使う場合、指定した事業者に送るのは整理する文章だけです。
 

@@ -1,4 +1,5 @@
 """Windows panel and profile transitions, with no hotkeys, GPU, mic or network."""
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -13,15 +14,21 @@ class PanelTransitions(unittest.TestCase):
         self.native = native
         self.folder = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(native, 'DATA', self.folder))
+        self.enterContext(patch('native_assets.PREFERENCE', self.folder / 'native-speech.json'))
         self.enterContext(patch('session.PREFERENCES', self.folder / 'previous.json'))
         self.enterContext(patch('session.detect_hardware', return_value=dict(
             ram_gib=32, vram_gib=16, free_vram_gib=15, cuda=True)))
         self.enterContext(patch('session.Editor.available', True))
         self.enterContext(patch('session.offers', return_value={}))
-        self.enterContext(patch('native_assets.installed', return_value=True))
-        self.enterContext(patch.object(native, 'selected', return_value='0.6b'))
+        self.installed = self.enterContext(patch('native_assets.installed', return_value=True))
+        def speech_bytes(size):
+            return 0 if self.installed(size) else 275_000_000
+        self.enterContext(patch('native_assets.speech_bytes', speech_bytes))
+        self.enterContext(patch.object(native, 'speech_bytes', speech_bytes))
+        self.enterContext(patch.object(native, 'editor_bytes', return_value=3_000_000_000))
         app = self.app = native.Application.__new__(native.Application)
         app.voice, app.panel, app.quit = Mock(recording=None), Mock(), Mock()
+        app.activity = Mock()
         app.stopped = Mock(return_value=False)
         app.session = native.NativeSession()
 
@@ -31,10 +38,11 @@ class PanelTransitions(unittest.TestCase):
         self.assertTrue(state['toggle'])
 
     def test_setup_modes_wait_for_choice_and_only_fetch_selection(self):
-        import json
+        self.installed.return_value = False
         for speech, choice, saved in [('0.6b', 'raw', 'raw'), ('0.6b', '4b', '4b'),
-                                      ('0.6b', 'api', 'raw'), ('1.7b', '7b', '7b')]:
-            with self.subTest(choice=choice), patch('native_app.ready', return_value=False), \
+                                      ('0.6b', 'api', 'raw'), ('1.7b', '7b', '7b'),
+                                      ('sense', 'raw', 'raw'), ('sense', '4b', '4b')]:
+            with self.subTest(speech=speech, choice=choice), \
                  patch('native_app.prepare') as prepare, patch('native_app.install_model') as fetch, \
                  patch('session.Editor.available', False), \
                  patch('session.offers', return_value={'4b': '3 GB', '7b': '5 GB'}):
@@ -130,3 +138,133 @@ class PanelTransitions(unittest.TestCase):
             for size in ('0.6b', '1.7b', 'unknown'):
                 self.app.configure(dict(op='downloadSpeech', size=size))
             fetch.assert_not_called()
+
+    def start_raw(self):
+        """Simulate a 6 GiB NVIDIA laptop with one ASR and no editor installed."""
+        hw = dict(ram_gib=12, vram_gib=6, free_vram_gib=5.2, disk_free_gib=12, cuda=True)
+        self.enterContext(patch('session.detect_hardware', return_value=hw))
+        self.speech, self.editors = {'0.6b'}, set()
+        self.installed.side_effect = self.speech.__contains__
+        self.enterContext(patch('session.Editor.available',
+                                property(lambda editor: editor.size in self.editors)))
+        self.enterContext(patch('session.offers', side_effect=lambda hw:
+                                {} if '4b' in self.editors else {'4b': '3 GB'}))
+        self.prepare = self.enterContext(patch('native_app.prepare',
+                                               side_effect=lambda report, stop, s: self.speech.add(s)))
+        self.fetch = self.enterContext(patch('native_app.install_model',
+                                             side_effect=lambda s, report, stop: self.editors.add(s)))
+        self.plan = dict(op='plan', speech='sense', editor='4b')
+        self.previous = {'native-speech.json': '{"size":"0.6b"}', 'native-editor.json': '{"local":"raw"}'}
+        for filename, content in self.previous.items():
+            (self.folder / filename).write_text(content)
+        self.app.session = self.native.NativeSession()
+        self.grant = self.app.session.grant
+        return self.app
+
+    def assert_kept_profile(self):
+        for filename, content in self.previous.items():
+            self.assertEqual((self.folder / filename).read_text(), content)
+        self.assertEqual(self.app.session.speech_size, '0.6b')
+        self.assertEqual(self.app.session.grant, self.grant)
+
+    def test_setup_failure_does_not_mark_complete_or_replace_previous_preferences(self):
+        app = self.start_raw()
+        app.commands, app.retry = Mock(), Mock()
+        app.commands.get.side_effect = [self.plan]
+        self.fetch.side_effect = RuntimeError('download failed')
+        # Simulate the user closing the wizard at the retry prompt.
+        app.retry.wait.side_effect = lambda timeout: setattr(app.stopped, 'return_value', True)
+        app.provision()
+        self.assertTrue(app.panel.send.call_args.args[0]['error'])
+        app.retry.wait.assert_called_once()
+        self.assertFalse((self.folder / 'onboarded.json').exists())
+        self.assert_kept_profile()
+
+    def test_recording_or_invalid_plan_cannot_download_or_change_preferences(self):
+        app = self.start_raw()
+        app.voice.recording = object()
+        app.configure(self.plan)
+        app.voice.settle.assert_not_called()
+        app.voice.recording = None
+        for speech, editor in [('invalid', '4b'), ('sense', None), ('sense', 'api'),
+                               ('0.6b', '4b'), ('1.7b', '4b')]:
+            with self.subTest(speech=speech, editor=editor):
+                app.configure(dict(op='plan', speech=speech, editor=editor))
+                self.assertTrue(app.panel.send.call_args.args[0]['note'])
+                self.assert_kept_profile()
+        self.prepare.assert_not_called()
+        self.fetch.assert_not_called()
+        app.voice.speech.switch.assert_not_called()
+        self.assertEqual(app.session.current.size, 'raw')
+
+    def test_failed_download_keeps_running_api_and_local_profile(self):
+        app = self.start_raw()
+        app.session.current = api = Mock(size='api', host='example.invalid', process=None)
+        self.fetch.side_effect = RuntimeError('download failed')
+        with self.assertRaisesRegex(RuntimeError, 'download failed'):
+            app.configure(self.plan)
+        self.prepare.assert_called_once()
+        self.fetch.assert_called_once()
+        app.voice.speech.switch.assert_not_called()
+        api.close.assert_not_called()
+        self.assertIs(app.session.current, api)
+        self.assert_kept_profile()
+
+    def test_missing_custom_editor_falls_back_to_light_before_install(self):
+        app = self.start_raw()
+        with patch('session.offers', return_value={}):
+            catalog = app.session.state()['plans']
+            self.assertEqual((catalog['recommended'], catalog['reason']), ('light', 'missing'))
+            app.configure(self.plan)
+        self.prepare.assert_not_called()
+        self.fetch.assert_not_called()
+        app.voice.speech.switch.assert_not_called()
+        self.assert_kept_profile()
+
+    def test_incomplete_editor_or_failed_asr_load_keeps_old_pair(self):
+        app = self.start_raw()
+        self.fetch.side_effect = None  # A download returned without installing the editor.
+        app.configure(self.plan)
+        app.voice.speech.switch.assert_not_called()
+        self.assert_kept_profile()
+        self.editors.add('4b')
+        app.session.refresh()
+        app.voice.speech.switch.side_effect = RuntimeError('ASR load failed')
+        with self.assertRaisesRegex(RuntimeError, 'ASR load failed'):
+            app.configure(self.plan)
+        self.assertEqual(app.session.current.size, 'raw')
+        self.assert_kept_profile()
+
+    def test_apply_eco_installs_once_saves_both_and_recovers_under_live_budget(self):
+        app = self.start_raw()
+        self.assertEqual(app.session.state()['plans']['recommended'], 'eco')
+        app.configure(self.plan)
+        self.assertNotEqual(app.session.grant, self.grant)
+        state = app.panel.send.call_args.args[0]
+        self.assertEqual((state['speech']['size'], state['size']), ('sense', '4b'))
+        self.assertEqual(next(p['mb'] for p in state['plans']['items'] if p['id'] == 'eco'), 0)
+        self.assertFalse(state['busy'])
+        app.configure(self.plan)
+        self.prepare.assert_called_once_with(app.progress, app.quit, 'sense')
+        self.fetch.assert_called_once_with('4b', app.progress, app.quit)
+        self.assertEqual(json.loads((self.folder / 'native-speech.json').read_text()), {'size': 'sense'})
+        self.assertEqual(json.loads((self.folder / 'native-editor.json').read_text()), {'local': '4b'})
+        restart = self.native.NativeSession()
+        self.assertEqual((restart.speech_size, restart.current.size), ('sense', '4b'))
+        busy = dict(restart.hardware, free_vram_gib=1)
+        with patch('session.detect_hardware', return_value=busy):
+            self.assertEqual(self.native.NativeSession().current.size, 'raw')
+            live = self.native.NativeSession(live_budget=True)
+        self.assertEqual((live.speech_size, live.current.size), ('sense', '4b'))
+        voice = self.native.Dictation(Mock(), Mock(session=None), live, app.activity, app.panel,
+                                      app.stopped, budget=self.native.Budget(Mock(side_effect=[1, 5.2])))
+        self.assertFalse(voice._permit_editor(live.current, preload=True))
+        self.assertTrue(voice._permit_editor(live.current, preload=True))
+
+    def test_switch_to_transcript_does_not_download_editor(self):
+        app = self.start_raw()
+        app.configure(dict(self.plan, editor='raw'))
+        self.prepare.assert_called_once_with(app.progress, app.quit, 'sense')
+        self.fetch.assert_not_called()
+        restart = self.native.NativeSession()
+        self.assertEqual((restart.speech_size, restart.current.size), ('sense', 'raw'))

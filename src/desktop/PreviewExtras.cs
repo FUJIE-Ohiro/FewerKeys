@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Text;
@@ -7,6 +8,41 @@ using Map = System.Collections.Generic.Dictionary<string,object>;
 
 internal sealed partial class Panel
 {
+    // Deterministic preview input. No installation paths or hardware probes.
+    static Map PreviewModels(Map source,bool ready,int vram)
+    {
+        var data=new Map(source);
+        bool eco=vram==6,light=vram==0;
+        string speech=eco || light?"sense":"0.6b";
+        data["cached"]=ready;
+        data["size"]=data["defaultLocal"]=light?"raw":"4b";
+        data["hardware"]=new Map((Map)source["hardware"]);
+        var hw=(Map)data["hardware"];
+        hw["gpu"]=light?"CPU":eco?"NVIDIA GeForce RTX 3060 Laptop GPU":"NVIDIA GeForce RTX 3080 Laptop GPU";
+        hw["ram_gib"]=eco?16:32;hw["cuda"]=!light;
+        hw["vram_gib"]=light?null:(object)vram;
+        hw["free_vram_gib"]=light?null:(object)(vram-1);
+        data["installed"]=new Map{{"4b",ready && !light},{"7b",false},{"14b",false}};
+        data["downloads"]=new Map{{"4b","约 3.28 GB"},{"7b","约 5.46 GB"},{"14b","约 9.78 GB"}};
+        data["speech"]=new Map{{"size",speech},
+            {"installed",new Map{{"0.6b",ready && speech=="0.6b"},{"1.7b",false},{"sense",ready && speech=="sense"}}},
+            {"downloads",new Map{{"0.6b",829},{"1.7b",2084},{"sense",164}}}};
+        var options=new System.Collections.Generic.List<Map>();
+        var presets=new System.Collections.Generic.List<Map>();
+        foreach(string s in new[]{"0.6b","sense","1.7b"})
+        foreach(string e in new[]{"4b","7b","14b","raw","api"}) {
+            int voice=ready && speech==s?0:s=="sense"?172:s=="0.6b"?869:2204;
+            int edit=e=="7b"?5465:e=="14b"?9783:e!="4b" || (ready && !light)?0:3278;
+            string blocked=e=="raw" || e=="api"?"":light?"cuda":eco && (s!="sense" || e!="4b")?"memory":"";
+            var item=new Map{{"speech",s},{"editor",e},{"mb",voice+edit},{"allowed",blocked==""},{"blocked",blocked}};
+            options.Add(item);
+            if(e=="4b" || (s=="sense" && e=="raw"))
+                presets.Add(new Map(item){{"id",e=="raw"?"light":s=="0.6b"?"standard":s=="sense"?"eco":"enhanced"}});
+        }
+        data["plans"]=new Map{{"custom",options},{"items",presets},
+            {"recommended",light?"light":eco?"eco":"standard"},{"reason",light?"cpu":eco?"eco":"standard"}};
+        return data;
+    }
     static void CheckDelivery()
     {
         if(!Delivery.PlainClipboard(new[]{"UnicodeText","Text","Locale"}))
@@ -45,6 +81,16 @@ internal sealed partial class Panel
     void PreviewExtras(string directory, Map fixture)
     {
         CheckDelivery();
+        if(!FreshDelivery(1999,0) || FreshDelivery(2000,0) || !FreshDelivery(Int32.MinValue,Int32.MaxValue))
+            throw new InvalidOperationException("Reject stale UI deliveries, including tick rollover");
+        if(Delivery.Inline(" A\tB\r\nC\u001b\u001dD\u2028E ")!="A B C D E")
+            throw new InvalidOperationException("Control characters became commands");
+        foreach(string reason in new[]{"start","stop","focus","held","partial","typed","secret-text"})
+            RecordInput(InputCode(reason));
+        if(inputCodes.Count!=5 || inputCodes[0]!="X01" || inputCodes[1]!="S11" || inputCodes[2]!="S02" ||
+           DeliveryIssue(Delivery.Problem.Changed)!="C02" || DeliveryIssue(Delivery.Problem.Dispatch)!="S01")
+            throw new InvalidOperationException("Diagnostic codes");
+        inputCodes.Clear();
         string rootDir=System.IO.Path.Combine(directory,"profile-"+Guid.NewGuid().ToString("N"));
         string file=System.IO.Path.Combine(rootDir,"recent.dpapi");
         journal=new Journal(rootDir);
@@ -67,6 +113,20 @@ internal sealed partial class Panel
             journal.Hours=24;
             journal.Add(new Entry{At=now.Ticks,Raw="Please buy milk, sorry, just watermelon.",Text="Please buy just watermelon.",Pending=true});
             if(!journal.PasteAll || journal.PasteOnly)throw new InvalidOperationException("Paste default");
+            if(journal.HideLoadTip || journal.HideEdgeTip)throw new InvalidOperationException("Hint defaults");
+            DismissHint(false,true);
+            var prefs=new Journal(rootDir);
+            if(!prefs.HideLoadTip || prefs.HideEdgeTip)throw new InvalidOperationException("Loading hint persistence");
+            SaveTipChoice(false,false);
+            DismissHint(true,true);
+            prefs=new Journal(rootDir);
+            if(prefs.HideLoadTip || !prefs.HideEdgeTip)throw new InvalidOperationException("Edge hint persistence");
+            SaveTipChoice(true,false);
+            loadDismissed=false;
+            UpdateHints("loadingSpeech",null);
+            if(hintTimer==null || !hintTimer.IsEnabled)throw new InvalidOperationException("Missing load timer");
+            UpdateHints("recognizing",null);
+            if(hintTimer!=null)throw new InvalidOperationException("Stale load timer");
             journal.PasteOnly=true;journal.Preferences();
             if(!new Journal(rootDir).PasteOnly)throw new InvalidOperationException("Strict paste preference");
             journal.PasteOnly=false;
@@ -106,7 +166,7 @@ internal sealed partial class Panel
             indicator.Countdown(5);meter.UpdateLayout();
             if(((TextBlock)((Canvas)meter.Child).Children[21]).Text!="00:05")throw new InvalidOperationException("Countdown");
             File.WriteAllBytes(System.IO.Path.Combine(directory,"countdown.png"),Png(meter,(int)meter.ActualWidth,(int)meter.ActualHeight));
-            foreach(string phase in new[]{"recognizing","editing","idle"}) {
+            foreach(string phase in new[]{"recognizing","editing","loadingSpeech","loadingText","idle"}) {
                 ActivityWave(phase);
                 var shape=(System.Windows.Shapes.Path)indicator.Layout(phase).Child;
                 if(SystemParameters.ClientAreaAnimation && (phase!="idle")!=shape.RenderTransform.HasAnimatedProperties)
@@ -118,14 +178,9 @@ internal sealed partial class Panel
                 root.Measure(dims);root.Arrange(new Rect(dims));root.UpdateLayout();
                 File.WriteAllBytes(System.IO.Path.Combine(directory,name+".png"),Png(root,(int)dims.Width,(int)dims.Height));
             };
-            var state=new Map(fixture);
-            state["cached"]=false;
-            state["downloads"]=new Map{{"4b","约 3.28 GB"}};
-            state["speech"]=new Map{{"size","0.6b"},{"installed",new Map{{"0.6b",false},{"1.7b",false}}},
-                {"downloads",new Map{{"0.6b",811},{"1.7b",2084}}}};
-            var data=new Map(state);
-            data["hardware"]=new Map{{"gpu","NVIDIA GeForce RTX 3080 Laptop GPU"},{"ram_gib",32},{"vram_gib",16},{"cuda",true}};
-            data["advice"]=new Map{{"suitable","4b"}};
+            var data=PreviewModels(fixture,false,16);
+            var main=PreviewModels(fixture,true,16);
+            var constrained=PreviewModels(fixture,true,6);
             ClearResult();
             Get<TextBox>("Pad").Clear();
             Welcome(data);save("welcome");
@@ -134,16 +189,55 @@ internal sealed partial class Panel
                 string expected=id=="zh"?"FewerKeys · 随口写":id=="ja"?"FewerKeys · こえうち":"FewerKeys";
                 if(window.Title!=expected || Get<TextBlock>("BrandName").Text!=expected)
                     throw new InvalidOperationException("Localized app name mismatch: "+id);
+                foreach(string kind in new[]{"loadingSpeech","loadingText","start","end","both"}) {
+                    var sample=HintCard(kind,!VoiceIndicator.IsLoading(kind));
+                    sample.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+                    sample.Arrange(new Rect(sample.DesiredSize));sample.UpdateLayout();
+                    if(sample.ActualHeight>200 || sample.ActualWidth>321)
+                        throw new InvalidOperationException("Hint overflow "+id);
+                    File.WriteAllBytes(System.IO.Path.Combine(directory,"hint-"+kind+"-"+id+".png"),
+                        Png(sample,(int)Math.Ceiling(sample.ActualWidth),(int)Math.Ceiling(sample.ActualHeight)));
+                }
                 save("plan-"+id);
+                var groups=Get<StackPanel>("WorkspaceBody").Children.OfType<Expander>().ToArray();
+                if(groups.Length!=2 || groups.Any(g=>g.IsExpanded))throw new InvalidOperationException("Plan defaults");
+                groups[0].IsExpanded=true;save("options-"+id);groups[0].IsExpanded=false;
+                groups[1].IsExpanded=true;
+                var parts=(WrapPanel)((StackPanel)groups[1].Content).Children[0];
+                var voices=(ComboBox)((StackPanel)parts.Children[0]).Children[1];
+                var editors=(ComboBox)((StackPanel)parts.Children[1]).Children[1];
+                var apply=(Button)((StackPanel)parts.Children[2]).Children[1];
+                if(voices.Items.Count!=3 || editors.Items.Count!=5)throw new InvalidOperationException("Plan menu");
+                voices.SelectedIndex=1;editors.SelectedIndex=4;
+                if(!apply.IsEnabled || !apply.Content.ToString().Contains("API"))throw new InvalidOperationException("API setup");
+                save("custom-"+id);
+                if(id=="zh"){
+                    Plans(PreviewModels(fixture,false,6));save("eco-zh");
+                    Plans(PreviewModels(fixture,false,0));save("light-zh");
+                }
                 FinishPlan();Progress("正在下载 语音识别模型 0.6B（0.85 GB）",42,false);save("progress-"+id);
-                Update(fixture);
+                if(!L.T("正在解包 SenseVoice CPU").Contains("SenseVoice") ||
+                   !L.T("SenseVoice 加载失败，请检查模型和可用内存。").Contains("SenseVoice"))
+                    throw new InvalidOperationException("SenseVoice status");
+                Update(main);
                 if(id=="en" && Label("EditKey").Text!="Right Alt") throw new InvalidOperationException("Language");
                 VoiceStatus("",false);
-                Get<Expander>("ModelPane").IsExpanded=false;
-                Tab(false);save("main-"+id);
-                SettingsPage();save("settings-"+id);ClosePage();
+                var scroll=Get<ScrollViewer>("MainBody");
                 Get<Expander>("ModelPane").IsExpanded=true;
-                Tab(true);save("api-"+id);
+                Get<Expander>("ModelLibrary").IsExpanded=false;
+                Tab(false);scroll.ScrollToTop();save("main-"+id);
+                if(!Object.Equals(Button("SpeechSense").Tag,"172 MB") || Button("Speech06").Tag!=null ||
+                   !Button("Four").IsEnabled || Get<StackPanel>("PlanOverview").Children.Count!=3)
+                    throw new InvalidOperationException("Model availability");
+                SettingsPage();save("settings-"+id);ClosePage();
+                Get<Expander>("ModelLibrary").IsExpanded=true;
+                root.UpdateLayout();scroll.ScrollToBottom();save("library-"+id);
+                Tab(true);root.UpdateLayout();scroll.ScrollToBottom();save("api-"+id);
+                Update(constrained);Tab(false);
+                if(!Button("SpeechSense").IsEnabled || !Button("Four").IsEnabled || Button("Seven").IsEnabled ||
+                   Button("Speech06").IsEnabled || Button("Speech17").IsEnabled || !Label("Status").Text.Contains("SenseVoice"))
+                    throw new InvalidOperationException("Low VRAM combinations");
+                if(id=="zh"){root.UpdateLayout();scroll.ScrollToBottom();save("constrained-zh");}
                 History();save("history-"+id);ClosePage();
                 Welcome(data);
             }

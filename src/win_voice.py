@@ -90,11 +90,53 @@ def _apis():
 _RIGHT_ALT, _RIGHT_CTRL = 0xA5, 0xA3
 _TAPS = {_RIGHT_ALT: 'edit', _RIGHT_CTRL: 'raw'}
 DEFAULT_SHORTCUTS = ('alt_right', 'ctrl_right')
-# Fixed non-printing keys only. Windows reserves F12 for the debugger.
-SHORTCUTS = {'alt_right': (_RIGHT_ALT, '右 Alt'), 'ctrl_right': (_RIGHT_CTRL, '右 Ctrl'),
-             'shift_right': (0xA1, '右 Shift'),
-             **{f'F{i}': (0x6F + i, f'F{i}') for i in range(1, 12)}}
-_MODIFIERS = (0xA0, 0xA1, 0xA2, _RIGHT_CTRL, 0xA4, _RIGHT_ALT, 0x5B, 0x5C)
+# Pack the Win32 modifiers above the VK byte for a unique registration ID.
+# Modifier-only and function-key IDs keep the P6 profile format.
+_CTRL, _ALT, _SHIFT, _WIN = 2, 1, 4, 8
+_FLAGS = {_CTRL: 'Ctrl', _ALT: 'Alt', _SHIFT: 'Shift', _WIN: 'Win'}
+_MOD_BITS = {0xA0: _SHIFT, 0xA1: _SHIFT, 0xA2: _CTRL, 0xA3: _CTRL,
+             0xA4: _ALT, 0xA5: _ALT, 0x5B: _WIN, 0x5C: _WIN}
+_MODIFIERS = tuple(_MOD_BITS)
+_MENU_KEYS = (0xA4, 0xA5, 0x5B, 0x5C)
+_NAMES = {0x08: 'Backspace', 9: 'Tab', 0x0D: 'Enter', 0x13: 'Pause', 0x20: 'Space',
+          0x21: 'PageUp', 0x22: 'PageDown', 0x23: 'End', 0x24: 'Home',
+          0x25: 'Left', 0x26: 'Up', 0x27: 'Right', 0x28: 'Down', 0x2D: 'Insert',
+          0x2E: 'Delete', 0x5D: 'Menu', 0x91: 'ScrollLock',
+          0x6A: 'Num*', 0x6B: 'NumPlus', 0x6C: 'NumSep', 0x6D: 'Num-', 0x6E: 'Num.', 0x6F: 'Num/',
+          0xBA: ';', 0xBB: '=', 0xBC: ',', 0xBD: '-', 0xBE: '.', 0xBF: '/', 0xC0: chr(96),
+          0xDB: '[', 0xDC: '\\', 0xDD: ']', 0xDE: "'", 0xE2: 'OEM102',
+          **{i: chr(i) for i in (*range(48, 58), *range(65, 91))},
+          **{0x60+i: f'Num{i}' for i in range(10)},
+          **{0x6F+i: f'F{i}' for i in range(1, 25) if i != 12}}
+_SINGLE = {0x13, 0x21, 0x22, 0x23, 0x24, 0x2D, 0x5D, 0x91,
+           *(vk for vk in _NAMES if 0x70 <= vk <= 0x87)}
+# Protect essential editing and desktop controls even if Windows would
+# allow registering them. Esc remains dedicated to cancellation.
+_PROTECTED = {
+    'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Insert', 'Ctrl+Shift+V', 'Shift+Insert',
+    'Shift+Delete', 'Win+V', 'Alt+Tab', 'Alt+Shift+Tab', 'Ctrl+Alt+Delete', 'Win+L',
+}
+
+
+def _shortcut_spec(vk, mask):
+    """A stable storage ID and label, or a generic reason for rejection."""
+    if vk in _MOD_BITS:
+        if mask:
+            return None, 'unsupported'
+        name = _FLAGS[_MOD_BITS[vk]]
+        right = vk in (0xA1, 0xA3, 0xA5, 0x5C)
+        return name.lower() + ('_right' if right else '_left'), ('右 ' if right else '左 ') + name
+    if vk not in _NAMES:
+        return None, 'reserved' if vk in (0x1B, 0x7B, 0x2C) else 'unsupported'
+    if mask in (0, _SHIFT) and vk not in _SINGLE:
+        return None, 'typing'
+    name = '+'.join([label for flag, label in _FLAGS.items() if mask & flag] + [_NAMES[vk]])
+    return (None, 'reserved') if name in _PROTECTED else (name, name)
+
+
+SHORTCUTS = {code: ((mask << 8) | vk, label)
+             for vk in (*_NAMES, *_MODIFIERS) for mask in range(16)
+             for code, label in [_shortcut_spec(vk, mask)] if code}
 _MENU_MASK = 0xE8  # Unassigned VK. Keep solo Alt from focusing the menu.
 _MASK_MESSAGE = 0x8001
 _BIND_MESSAGE = 0x8002
@@ -152,57 +194,78 @@ class _Hotkeys:
 
 
 class _RightTaps(_Hotkeys):
-    """Recognize solo physical taps and leave modifier chords intact.
-
-    Reserve function keys with RegisterHotKey to detect conflicts and avoid
-    triggering other apps. Only the hook can defer activation until release
-    and reject injected events. Never dispatch the duplicate WM_HOTKEY.
+    """Reserve shortcuts on one message thread. Only physical releases trigger
+    dictation. Ignore duplicate WM_HOTKEY notifications and simulated inputs.
     """
+
     def __init__(self, ui, callback, enabled):
         super().__init__(ui, _TAPS, callback)
         self.enabled = enabled
-        self.held = set()
-        self.pending = None
+        self.pending = self.picker = self.request = None
         self.reserved = set()
-        self.request = None
+        self.altgr_sensitive = set()
+        self.consumed_vk = None
+        self.main_keys = set(_TAPS)
 
     def bind(self, edit, raw):
-        # The worker serializes all requests. Windows registrations and tap
-        # state must be changed together, on the thread that owns the hook.
         if not (isinstance(edit, str) and isinstance(raw, str) and edit != raw
                 and edit in SHORTCUTS and raw in SHORTCUTS):
             return False
         keys = {SHORTCUTS[edit][0]: 'edit', SHORTCUTS[raw][0]: 'raw'}
-        result = threading.Event()
-        self.request = keys, result
+        return self._change(keys, None) and self.keys == keys
+
+    def pick(self, hwnd=None, pid=None, callback=None):
+        # Only arm a single explicit choice for the dedicated, foreground
+        # settings dialog. Switching windows or timing out cancels it.
+        if hwnd is None:
+            return self._change(None, None)
+        owner = w.DWORD()
+        if (not isinstance(hwnd, int) or not hwnd or not pid
+                or self.ui.GetForegroundWindow() != hwnd
+                or not self.ui.GetWindowThreadProcessId(hwnd, c.byref(owner)) or owner.value != pid):
+            return False
+        return self._change(None, (hwnd, time.monotonic()+15, callback))
+
+    def _change(self, keys, picker):
+        # The worker serializes requests. The hook thread owns all changes.
+        done = threading.Event()
+        self.request = keys, picker, done
         if not self.thread.is_alive() or not self.ui.PostThreadMessageW(
                 self.thread.native_id, _BIND_MESSAGE, 0, 0):
+            self.request = None
             return False
-        while not result.wait(.1):
+        while not done.wait(.1):
             if not self.thread.is_alive():
                 return False
-        return self.keys == keys
+        return True
 
-    def _apply(self, keys):
+    def _apply(self, keys, picker):
+        self.pending, self.picker = None, picker
+        if keys is None:
+            return
         needed = keys.keys() - set(_MODIFIERS)
         added = []
-        for vk in sorted(needed - self.reserved):
-            if not self.ui.RegisterHotKey(None, vk, _MOD_NOREPEAT, vk):
+        for code in sorted(needed - self.reserved):
+            if not self.ui.RegisterHotKey(None, code, _MOD_NOREPEAT | (code >> 8), code & 255):
                 for new in added:
                     self.ui.UnregisterHotKey(None, new)
                 return
-            added.append(vk)
-        for vk in self.reserved - needed:
-            self.ui.UnregisterHotKey(None, vk)
-        self.reserved = needed
-        self.held.clear()
-        self.pending = None
+            added.append(code)
+        # RegisterHotKey treats AltGr as Ctrl+Alt and would eat ordinary
+        # typing even when the hook declines it. Only probe those chords for
+        # conflicts. Handle their physical Ctrl+Left Alt variant in _filter.
+        sensitive = {code for code in needed
+                     if code >> 8 in (_CTRL | _ALT, _CTRL | _ALT | _SHIFT)
+                     and (code & 255) not in _SINGLE}
+        for code in (self.reserved - needed) | sensitive:
+            self.ui.UnregisterHotKey(None, code)
+        self.reserved = needed - sensitive
+        self.altgr_sensitive = sensitive
+        self.main_keys = {code & 255 for code in keys}
         self.keys = keys
 
-    def _modified(self, vk):
-        # Includes left Ctrl on AltGr layouts and held mouse buttons.
-        return any(self.ui.GetAsyncKeyState(other) & 0x8000
-                   for other in (*_MODIFIERS, 1, 2, 4, 5, 6) if other != vk)
+    def _pressed(self, vk):
+        return bool(self.ui.GetAsyncKeyState(vk) & 0x8000)
 
     def _tap(self, event):
         vk = event.vk
@@ -210,32 +273,90 @@ class _RightTaps(_Hotkeys):
             if vk != _MENU_MASK:
                 self.pending = None
             return
-        if vk not in self.keys:
-            self.pending = None
+        picker = self.picker
+        if picker and (time.monotonic() >= picker[1] or self.ui.GetForegroundWindow() != picker[0]):
+            self.pending = self.picker = None
+            picker[2](None, 'cancel')
             return
         if event.flags & _KEY_UP:
-            self.held.discard(vk)
-            tap, self.pending = self.pending, None
-            if (tap and tap[0] == vk and (event.time - tap[1]) % 2**32 <= _TAP_MS
-                    and self.enabled() and not self._modified(vk)):
-                self.callback(self.keys[vk])
+            pending = self.pending
+            if not pending:
+                return
+            main, started, remaining, action, label, chord = pending
+            self.pending = None
+            if vk not in remaining:
+                return
+            remaining.remove(vk)
+            if remaining:
+                self.pending = pending
+                return
+            if any(self._pressed(k) for k in (*_MODIFIERS, 1, 2, 4, 5, 6) if k != vk):
+                return
+            if picker:
+                self.picker = None
+                picker[2](action, label)
+            elif ((event.time-started) % 2**32 <= (1600 if chord else _TAP_MS)
+                  and self.enabled()):
+                self.callback(action)
             return
-        if vk in self.held:
-            return  # Repeat must not re-arm a chord or extend a long press.
-        self.held.add(vk)
-        # The asynchronous key state is still the state before this event.
-        if (len(self.held) > 1 or not self.enabled() or self._modified(vk)
-                or self.ui.GetAsyncKeyState(vk) & 0x8000):
+        if not picker and vk not in self.main_keys:
             self.pending = None
             return
-        self.pending = (vk, event.time)
-        if vk == _RIGHT_ALT:
-            self.ui.PostThreadMessageW(self.thread.native_id, _MASK_MESSAGE, event.time, 0)
+        # Async key state is still the state before this event. Do not re-arm
+        # from repeats, or when an earlier keydown was ignored.
+        if self._pressed(vk):
+            return
+        if self.pending and self.pending[0] not in _MODIFIERS:
+            self.pending = None
+            return
+        self.pending = None
+        if (not picker and not self.enabled()) or any(self._pressed(k) for k in (1, 2, 4, 5, 6)):
+            return
+        held = {k for k in _MODIFIERS if self._pressed(k)}
+        if vk in _MODIFIERS and held:
+            return  # Second modifier cancels a solo tap. Wait for the main key.
+        # Windows synthesizes Left Ctrl before Right Alt for AltGr. Do not
+        # treat AltGr typing as a dictation shortcut.
+        if _RIGHT_ALT in held and ({0xA2, _RIGHT_CTRL} & held):
+            if picker:
+                self.picker = None
+                picker[2](None, 'altgr')
+            return
+        mask = 0
+        for key in held:
+            mask |= _MOD_BITS[key]
+        if picker:
+            action, label = (None, 'cancel') if vk == 0x1B else _shortcut_spec(vk, mask)
+            if action is None:
+                # Never send printable typing, just the generic validation code.
+                self.picker = None
+                picker[2](None, label)
+                return
+        else:
+            action, label = self.keys.get((mask << 8) | vk), None
+            if not action:
+                return
+        self.pending = (vk, event.time, held | {vk}, action, label, bool(mask))
+        if vk in _MENU_KEYS:
+            self.ui.PostThreadMessageW(self.thread.native_id, _MASK_MESSAGE, event.time, vk)
+        if not picker and ((mask << 8) | vk) in self.altgr_sensitive:
+            self.consumed_vk = vk
 
     def _filter(self, code, message, data):
         if code == 0:
             try:
-                self._tap(_KeyEvent.from_address(data))
+                event = _KeyEvent.from_address(data)
+                # Suppress only the user-assigned main key of a physical
+                # Ctrl+Left Alt chord. Preserve AltGr typing and injections.
+                physical = not event.flags & _INJECTED
+                if physical and self.consumed_vk == event.vk:
+                    if event.flags & _KEY_UP:
+                        self.consumed_vk = None
+                        self._tap(event)
+                    return 1
+                self._tap(event)
+                if physical and self.consumed_vk == event.vk:
+                    return 1
             except Exception:
                 self.pending = None
         return self.ui.CallNextHookEx(None, code, message, data)
@@ -253,14 +374,14 @@ class _RightTaps(_Hotkeys):
             self.ready.set()
             while ui.GetMessageW(c.byref(msg), None, 0, 0) > 0:
                 if msg.message == _BIND_MESSAGE and self.request is not None:
-                    keys, result = self.request
+                    keys, picker, result = self.request
                     self.request = None
-                    self._apply(keys)
+                    self._apply(keys, picker)
                     result.set()
-                if (msg.message == _MASK_MESSAGE and self.pending == (_RIGHT_ALT, msg.wParam)
-                        and ui.GetAsyncKeyState(_RIGHT_ALT) & 0x8000):
-                    # Mask menu activation after Alt-down without typing any text
-                    # or swallowing the user's modifier-up event.
+                if (msg.message == _MASK_MESSAGE and self.pending
+                        and self.pending[:2] == (msg.lParam or _RIGHT_ALT, msg.wParam)
+                        and self._pressed(msg.lParam or _RIGHT_ALT)):
+                    # Prevent opening the system menu on a solo Alt/Win tap.
                     mask = (_Input * 2)()
                     for i in (0, 1):
                         mask[i].kind = 1
@@ -380,7 +501,7 @@ class _Capture:
 def _target(ui, expected=None):
     # At start never guess a missing target. A known control can momentarily
     # have no focus during key-up. Retry *only* that case in the same window.
-    for attempt in range(4):
+    for attempt in range(7):
         gui = _Gui(c.sizeof(_Gui))
         if (not ui.GetGUIThreadInfo(0, c.byref(gui)) or not gui.active or
                 gui.flags & 0x1e or gui.active != ui.GetForegroundWindow()):
@@ -389,7 +510,7 @@ def _target(ui, expected=None):
             return None
         if gui.focus:
             break
-        if not expected or attempt == 3:
+        if not expected or attempt == 6:
             return None
         time.sleep(.015)
     name = c.create_unicode_buffer(256)
@@ -406,8 +527,8 @@ def _target(ui, expected=None):
         cls = name.value.lower()
         if cls in ('consolewindowclass', 'cascadia_hosting_window_class'):
             return None
-        if cls.startswith(('edit', 'richedit')) and ui.GetWindowLongW(hwnd, -16) & 0x20:
-            return None  # ES_PASSWORD
+        if cls.startswith(('edit', 'richedit')) and ui.GetWindowLongW(hwnd, -16) & 0x820:
+            return None  # ES_PASSWORD or ES_READONLY
     return tuple(identity)
 
 
@@ -433,6 +554,7 @@ class VoiceIO:
         self.callback = callback
         self.hotkeys = _RightTaps(self.ui, callback, enabled)
         self.escape = self.capture = self.target = self.watchdog = None
+        self.delivery_problem = 'start'
         self.lock = threading.RLock()
 
     def start(self):
@@ -444,6 +566,7 @@ class VoiceIO:
                 raise RuntimeError('已经在录音。')
             self.target = None
             target = _target(self.ui)
+            self.delivery_problem = None if target else 'start'
             self.escape = _Hotkeys(self.ui, _ESCAPE, self.callback)
             try:
                 self.escape.start()
@@ -464,6 +587,7 @@ class VoiceIO:
             try:
                 audio = self.capture.finish()
                 if self.target and self.target != _target(self.ui, self.target):
+                    self.delivery_problem = 'stop'
                     self.target = None
                 return audio
             except Exception:
@@ -506,7 +630,12 @@ class VoiceIO:
     def insert(self, text):
         with self.lock:
             target, self.target = self.target, None
+            # Pass only a fixed reason to the UI, never exception details.
+            if target:
+                self.delivery_problem = 'unsafe'
             events = _events(text)
+            if target:
+                self.delivery_problem = 'focus'
             if self.capture or not target or target != _target(self.ui, target):
                 raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
             if self.paste_all:
@@ -520,11 +649,17 @@ class VoiceIO:
                     raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
                 if not held:
                     break
-                if attempt == 4 or held not in ({_RIGHT_CTRL}, {_RIGHT_ALT}):
+                if attempt == 4 or held not in ({_RIGHT_CTRL}, {_RIGHT_ALT}, {0xA1}):
+                    self.delivery_problem = 'held'
                     raise RuntimeError('按键或鼠标未松开，未自动输入。')
                 time.sleep(.012)
-            if self.ui.SendInput(len(events), events, c.sizeof(_Input)) != len(events):
+            self.delivery_problem = 'dispatch'
+            sent = self.ui.SendInput(len(events), events, c.sizeof(_Input))
+            if sent != len(events):
+                if sent:
+                    self.delivery_problem = 'partial'
                 raise RuntimeError('未能完整输入，请检查目标窗口及权限。')
+            self.delivery_problem = None
 
     def target_is_panel(self, pid):
         """WPF shares native handles between the test pad and API inputs.
@@ -534,6 +669,7 @@ class VoiceIO:
             return False
         owner = w.DWORD()
         if not pid or not self.ui.GetWindowThreadProcessId(self.target[0], c.byref(owner)):
+            self.delivery_problem = 'focus'
             raise RuntimeError('无法确认目标窗口，请复制听写结果。')
         return owner.value == pid
 

@@ -74,7 +74,14 @@ internal sealed class VoiceIndicator
     void Animate(string phase)
     {
         if(!SystemParameters.ClientAreaAnimation)return;
-        if(phase=="recognizing") {
+        if(IsLoading(phase)) {
+            var lift=new TranslateTransform();
+            symbol.RenderTransform=lift;
+            lift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(2,-2,TimeSpan.FromMilliseconds(540)){
+                AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase()});
+            symbol.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.58,1,TimeSpan.FromMilliseconds(540)){
+                AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+        } else if(phase=="recognizing") {
             var rotation=new RotateTransform(0,14,12);
             symbol.RenderTransform=rotation;
             rotation.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(950)){
@@ -128,6 +135,7 @@ internal sealed class VoiceIndicator
         return window;
     }
 
+    internal static bool IsLoading(string phase) {return phase=="loadingSpeech" || phase=="loadingText";}
     internal Border Layout(string phase,int limit=90)
     {
         StopMotion();
@@ -140,7 +148,9 @@ internal sealed class VoiceIndicator
             PushLevel(0);
         }
         symbol.Stroke=phase=="error"?Brushes.SandyBrown:Brushes.Aquamarine;
+        if(IsLoading(phase))symbol.Stroke=new SolidColorBrush(Color.FromRgb(255,211,133));
         symbol.Data=Geometry.Parse(
+            IsLoading(phase)?"M14 3 L25 8 14 13 3 8 Z M3 12 L14 17 25 12 M3 16 L14 21 25 16":
             phase=="error"?"M14 3 L25 21 H3 Z M14 10 V14 M14 17 V17.2":
             phase=="cancelled"?"M7 5 L21 19 M21 5 L7 19":
             phase=="recognizing"?"M14 3 A9 9 0 1 1 5 12":
@@ -151,6 +161,8 @@ internal sealed class VoiceIndicator
         content.Arrange(new Rect(content.DesiredSize));
         return content;
     }
+
+    internal Rect Bounds { get { return new Rect(toast.Left,toast.Top,toast.Width,toast.Height); } }
 
     internal void Show(Window main, string phase,int limit=90)
     {

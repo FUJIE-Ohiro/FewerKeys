@@ -1,8 +1,10 @@
 """Exercise shortcut changes without registering system keys or using a real profile."""
+import ctypes
 import json
 from pathlib import Path
 from queue import Queue
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,9 +17,35 @@ else:
     from test_win_voice import FakeUI, FakeAudio
 
 
+class ShortcutUI(FakeUI):
+    def __init__(self):
+        super().__init__()
+        self.chords = {}
+
+    def consumed(self, vk, up=False):
+        event = win_voice._KeyEvent(vk, 0, 0x80 if up else 0, 50, 0)
+        return self.hook(0, 0x101 if up else 0x100, ctypes.addressof(event)) == 1
+
+    @property
+    def registrations(self):
+        return set(self.chords.values())
+
+    def RegisterHotKey(self, hwnd, key, modifiers, vk):
+        if vk == self.conflict or (modifiers & 15, vk) in self.registrations:
+            return 0
+        if not super().RegisterHotKey(hwnd, key, modifiers & ~15, key):
+            return 0
+        self.chords[key] = (modifiers & 15, vk)
+        return 1
+
+    def UnregisterHotKey(self, hwnd, key):
+        super().UnregisterHotKey(hwnd, key)
+        del self.chords[key]
+
+
 class ShortcutChanges(unittest.TestCase):
     def setUp(self):
-        self.ui, self.calls = FakeUI(), Queue()
+        self.ui, self.calls = ShortcutUI(), Queue()
         self.enterContext(patch.object(win_voice, '_apis', return_value=(self.ui, FakeAudio())))
         self.folder = Path(self.enterContext(TemporaryDirectory()))
         self.path = self.folder / 'native-shortcuts.json'
@@ -44,6 +72,142 @@ class ShortcutChanges(unittest.TestCase):
     def tap(self, vk, **kwargs):
         self.ui.key(vk, **kwargs)
         self.ui.key(vk, up=True, **kwargs)
+
+    def test_capture_is_one_shot_and_foreground_scoped(self):
+        reply = Mock()
+        self.assertFalse(self.io.hotkeys.pick(77, 177, reply))
+        self.assertFalse(self.io.hotkeys.pick(self.ui.active, 123, reply))
+        self.assertTrue(self.io.hotkeys.pick(self.ui.active, 177, reply))
+        self.tap(0xA5, injected=True)
+        reply.assert_not_called()
+        self.tap(0xA5)
+        reply.assert_called_once_with('alt_right', '右 Alt')
+        self.assertTrue(self.calls.empty())
+        self.tap(0xA5)
+        self.assertEqual(self.calls.get_nowait(), 'edit')
+        reply.reset_mock()
+        self.io.hotkeys.pick(self.ui.active, 177, reply)
+        self.ui.active += 1
+        self.tap(0xA3)
+        reply.assert_called_once_with(None, 'cancel')
+        self.assertTrue(self.calls.empty())
+
+    def test_capture_then_bind_combo_on_same_main_key(self):
+        answer = Mock()
+        self.assertTrue(self.io.hotkeys.pick(7, 177, answer))
+        for vk in (0xA2, 0xA0, 0x4A):
+            self.ui.key(vk)
+        self.ui.key(0x4A, up=True)
+        self.ui.key(0xA0, up=True)
+        answer.assert_not_called()
+        self.ui.key(0xA2, up=True)
+        answer.assert_called_once_with('Ctrl+Shift+J', 'Ctrl+Shift+J')
+        state = self.configure('Ctrl+Shift+J', 'Alt+J')
+        self.assertEqual(state['shortcutResult'], 'saved')
+        self.assertEqual(self.ui.registrations, {(6, 0x4A), (1, 0x4A)})
+        for mode, keys in [('edit', [0xA3, 0xA1, 0x4A]), ('raw', [0xA4, 0x4A])]:
+            for order in [keys, list(reversed(keys))]:
+                for vk in keys:
+                    self.ui.key(vk)
+                for vk in order:
+                    self.assertTrue(self.calls.empty())
+                    self.ui.key(vk, up=True)
+                self.assertEqual(self.calls.get_nowait(), mode)
+        self.assertTrue(self.calls.empty())
+        self.io.close()
+        self.assertFalse(self.ui.registrations)
+
+    def test_capture_never_returns_single_letters_or_reserved_keys(self):
+        for vks, reason in [([0x58], 'typing'), ([0xA0, 0x46], 'typing'), ([0x1B], 'cancel'),
+                            ([0xA3, 0x56], 'reserved'), ([0x7B], 'reserved'),
+                            ([0xA2, 0xA5, 0x4A], 'altgr')]:
+            answer = Mock()
+            self.io.hotkeys.pick(7, 177, answer)
+            for key in vks:
+                self.ui.key(key)
+            for key in reversed(vks):
+                self.ui.key(key, up=True)
+            answer.assert_called_once_with(None, reason)
+            self.assertTrue(self.calls.empty())
+
+    def test_capture_old_window_or_timeout_does_not_change_settings(self):
+        reply = Mock()
+        with patch.object(win_voice.time, 'monotonic', side_effect=[0, 18]):
+            self.assertTrue(self.io.hotkeys.pick(7, 177, reply))
+            self.tap(0xA5)
+        reply.assert_called_once_with(None, 'cancel')
+        self.assertTrue(self.calls.empty())
+        self.assertFalse(self.path.exists())
+
+    def test_combo_chords_do_not_claim_altgr_typing_or_paste(self):
+        self.assertEqual(self.configure('Ctrl+Alt+J', 'Ctrl+Space')['shortcutResult'], 'saved')
+        for keys in [[0xA2, 0xA5, 0x4A], [0xA2, 0x56], [0xA3, 0x43],
+                     [0xA2, 0xA4, 0xA0, 0x4A]]:
+            for vk in keys:
+                self.ui.key(vk)
+            for vk in reversed(keys):
+                self.ui.key(vk, up=True)
+            self.assertTrue(self.calls.empty())
+        self.assertEqual(self.ui.registrations, {(2, 0x20)})
+        self.ui.key(0xA2)
+        self.ui.key(0xA4)
+        self.assertTrue(self.ui.consumed(0x4A))
+        self.tap(0x44)
+        self.assertTrue(self.ui.consumed(0x4A, up=True))
+        self.ui.key(0xA4, up=True)
+        self.ui.key(0xA2, up=True)
+        self.assertTrue(self.calls.empty())
+        self.ui.key(0xA2)
+        self.ui.key(0xA4)
+        self.assertTrue(self.ui.consumed(0x4A))
+        self.assertTrue(self.ui.consumed(0x4A))  # no autorepeat
+        self.assertTrue(self.ui.consumed(0x4A, up=True))
+        self.ui.key(0xA4, up=True)
+        self.assertTrue(self.calls.empty())
+        self.ui.key(0xA2, up=True)
+        self.assertEqual(self.calls.get_nowait(), 'edit')
+        self.ui.key(0xA2)
+        self.tap(0x20)
+        self.ui.key(0xA2, up=True)
+        self.assertEqual(self.calls.get_nowait(), 'raw')
+
+    def test_profile_roundtrip_wide_choices_and_rollback(self):
+        for a, b in [('ctrl_left','win_right'), ('Alt+1','Shift+Win+F13'), ('Ctrl+;', 'Ctrl+Alt+Num8'),
+                     ('F24', 'Pause'), ('Ctrl+Shift+Win+Space', 'Ctrl+/'), ('Ctrl+S', 'Alt+PageDown')]:
+            self.assertEqual(self.configure(a,b)['shortcutResult'], 'saved')
+            self.assertTrue(self.app.bind_shortcuts(*win_voice.DEFAULT_SHORTCUTS))
+            self.assertEqual(self.app.restore_shortcuts(), '')
+            self.assertEqual(self.app.session.shortcut_ids, (a,b))
+        previous = self.path.read_bytes()
+        self.ui.conflict = 0x4A
+        self.assertEqual(self.configure('Ctrl+J','Ctrl+H')['shortcutResult'], 'conflict')
+        self.assertEqual(self.path.read_bytes(), previous)
+        self.assertEqual(self.ui.registrations, {(2, 0x53), (1, 0x22)})
+
+    def test_ignore_recording_between_capture_request_and_hook_activation(self):
+        self.app.commands = Queue()
+        self.app.accept_keys, self.app.picking = Event(), Event()
+        self.app.accept_keys.set()
+        self.app.receive(dict(op='shortcutPick', ticket='start', hwnd=7))
+        self.app.hotkey('edit')
+        self.app.receive(dict(op='shortcutCancel'))
+        self.app.hotkey('raw')
+        self.assertEqual(self.app.commands.get_nowait()['op'], 'shortcutPick')
+        self.assertEqual(self.app.commands.get_nowait()['op'], 'shortcutCancel')
+        self.assertEqual(self.app.commands.get_nowait()[1], 'raw')
+
+    def test_capture_protocol_never_drives_recorder(self):
+        self.app.panel.pid = 177
+        self.app.commands = Queue()
+        self.app.configure(dict(op='shortcutPick', ticket='one', hwnd=7))
+        self.assertEqual(self.app.panel.send.call_args.args[0]['label'], 'ready')
+        self.tap(0xA3)
+        self.app.configure(self.app.commands.get_nowait())
+        self.assertEqual(self.app.panel.send.call_args.args[0], dict(
+            op='shortcutPicked', ticket='one', code='ctrl_right', label='右 Ctrl'))
+        self.app.configure(dict(op='shortcutCancel'))
+        self.assertTrue(self.calls.empty())
+        self.app.voice.press.assert_not_called()
 
     def test_change_reset_and_reload(self):
         state = self.configure('F8', 'shift_right')

@@ -92,20 +92,38 @@ def download(url, digest, size, path, label, report, cancel):
     return path
 
 
+def remaining(path, size):
+    # Estimate without hashing multi-GB files on the UI thread. The actual
+    # installer verifies archives and resumed downloads before use.
+    try:
+        if path.is_file() and path.stat().st_size == size:
+            return 0
+        offset = path.with_name(path.name + '.part').stat().st_size
+        return size - offset if 0 <= offset <= size else size
+    except OSError:
+        return size
+
+
+def editor_bytes(size):
+    amount = 0 if MODELS[size].is_file() else remaining(MODELS[size], WEIGHTS[size][3])
+    if not LLAMA.is_file():
+        amount += 30_000_000 if MAC else sum(remaining(CACHE / n, b) for n, _, b in CUDA)
+    return amount
+
+
 def offers(hw):
     if not (hw.get('cuda') or hw.get('unified')):
         return {}
     result = {}
-    for size, (_, _, _, length) in WEIGHTS.items():
+    for size in WEIGHTS:
         if LLAMA.exists() and MODELS[size].is_file():
             continue
         if not MODELS[size].is_file() and MODELS[size].parent != HOME / 'models':
             continue
-        amount = 0 if MODELS[size].is_file() else length
-        if not LLAMA.exists():
-            amount += 30_000_000 if MAC else sum(item[2] for item in CUDA)
+        amount = editor_bytes(size)
         result[size] = f'约 {amount / 1e9:.2f} GB'
     return result
+
 
 def runtime_install(report, cancel):
     if LLAMA.is_file():

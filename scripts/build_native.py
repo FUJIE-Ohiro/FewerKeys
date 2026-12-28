@@ -19,6 +19,7 @@ def build():
     for source, dest in [
         (ROOT / 'LICENSE', '.'),
         (ROOT / 'THIRD_PARTY.md', '.'),
+        (ROOT / 'docs/sensevoice.md', 'docs'),
         (ROOT / 'assets/basic.txt', 'assets'),
         (Path(sys.base_prefix) / 'LICENSE.txt', 'python-license'),
         (ROOT / 'src/desktop/Window.xaml', 'desktop'),

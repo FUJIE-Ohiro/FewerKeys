@@ -1,4 +1,4 @@
-"""Direct offline ASR using the transcribe.cpp 0.6 C ABI. One worker owns the session."""
+"""Offline speech engines. One worker owns the session."""
 from array import array
 import ctypes as c
 from pathlib import Path
@@ -58,9 +58,9 @@ def samples(pcm):
     return array('f', (x / 32768 for x in data))
 
 
-class Recognizer:
+class _Qwen:
     def __init__(self, library=None, model=MODEL, words=WORDS):
-        self.lib = library if library is not None else _bind(RUNTIME)
+        self.lib = library
         self.model, self.words = model, words
         self.session = c.c_void_p()
         self.last_use = None
@@ -75,6 +75,8 @@ class Recognizer:
     def load(self):
         if self.session:
             return
+        if self.lib is None:
+            self.lib = _bind(RUNTIME)
         status = self.lib.transcribe_open(str(self.model).encode('utf-8'), None, None,
                                           c.byref(self.session))
         if status or not self.session:
@@ -103,20 +105,6 @@ class Recognizer:
             raise ValueError('没有识别到语音，请再试一次。')
         return result
 
-    def switch(self, model):
-        """Called only after the recording and any background load have settled."""
-        if self.model == model:
-            return
-        previous = self.model
-        self.close()
-        self.model = model
-        try:
-            self.load()
-        except Exception:
-            self.close()
-            self.model = previous  # lazy reload on the next utterance
-            raise
-
     def release_idle(self, now, seconds):
         if self.last_use is not None and now - self.last_use >= seconds:
             self.close()
@@ -126,3 +114,60 @@ class Recognizer:
             self.lib.transcribe_session_free(self.session)
             self.session = c.c_void_p()
         self.last_use = None
+
+
+class Recognizer:
+    """Load only the selected engine's native libraries."""
+    def __init__(self, library=None, model=MODEL, words=WORDS):
+        self._qwen = _Qwen(library, model, words)
+        self._engine = self._select(model)
+
+    def _select(self, model):
+        from sense_voice import MODEL as sense_model, SenseVoice
+        if model == sense_model:
+            return SenseVoice()
+        self._qwen.model = model
+        return self._qwen
+
+    @property
+    def model(self):
+        return self._engine.model
+
+    @property
+    def last_use(self):
+        return self._engine.last_use
+
+    @property
+    def session(self):
+        return self.last_use is not None
+
+    @property
+    def backend(self):
+        return self._engine.backend
+
+    def load(self):
+        self._engine.load()
+
+    def transcribe(self, pcm):
+        return self._engine.transcribe(pcm)
+
+    def release_idle(self, now, seconds):
+        self._engine.release_idle(now, seconds)
+
+    def close(self):
+        self._engine.close()
+
+    def switch(self, model):
+        # Called after recording and background loads settle. Do not hold two
+        # models at once. On failure the old model reloads on demand.
+        if self.model == model:
+            return
+        previous = self.model
+        self.close()
+        try:
+            self._engine = self._select(model)
+            self.load()
+        except Exception:
+            self.close()
+            self._engine = self._select(previous)
+            raise
