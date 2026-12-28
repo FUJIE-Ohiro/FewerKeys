@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,37 +17,56 @@ internal sealed class VoiceIndicator
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
-    readonly Ellipse dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock label = new TextBlock {
-        Foreground = Brushes.White, Margin = new Thickness(11, 0, 0, 0),
-        TextWrapping = TextWrapping.Wrap, MaxWidth = 440
+    readonly System.Windows.Shapes.Path symbol = new System.Windows.Shapes.Path {
+        StrokeThickness=2,Width=28,Height=24,StrokeLineJoin=PenLineJoin.Round,
+        StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round
     };
-    readonly TextBlock elapsed = new TextBlock {
-        Foreground = Brushes.PaleTurquoise, FontFamily = new FontFamily("Segoe UI"),
-        Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
-    };
-    readonly Stopwatch watch = new Stopwatch();
     readonly DispatcherTimer timer = new DispatcherTimer();
+    readonly DispatcherTimer meterTimer = new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
+    readonly Canvas meter = new Canvas{Width=128,Height=26};
+    readonly Rectangle[] bars = new Rectangle[21];
+    readonly double[] levels = new double[11];
+    readonly System.Diagnostics.Stopwatch received = new System.Diagnostics.Stopwatch();
+    bool recording;
     readonly Border content;
     Window toast;
 
     internal VoiceIndicator()
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(dot);
-        row.Children.Add(label);
-        row.Children.Add(elapsed);
         content = new Border {
-            Background = new SolidColorBrush(Color.FromRgb(22, 35, 31)),
-            CornerRadius = new CornerRadius(22), Padding = new Thickness(20, 12, 20, 12), Child = row
+            Background = new SolidColorBrush(Color.FromRgb(20, 46, 40)),
+            CornerRadius = new CornerRadius(21), Padding = new Thickness(15,9,15,9), Child = symbol
         };
-        label.FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI");
-        label.FontSize = elapsed.FontSize = 15;
-        label.FontWeight = elapsed.FontWeight = FontWeights.SemiBold;
-        timer.Tick += delegate {
-            if (watch.IsRunning) elapsed.Text = watch.Elapsed.ToString(@"mm\:ss");
-            else Hide();
+        timer.Tick += delegate { Hide(); };
+        var mint = new SolidColorBrush(Color.FromRgb(108,230,192));
+        for(int i=0;i<bars.Length;i++) {
+            var bar=new Rectangle {RadiusX=2,RadiusY=2,Width=4,Height=3,Fill=mint};
+            bars[i]=bar; Canvas.SetLeft(bar,2+i*6); meter.Children.Add(bar);
+        }
+        meterTimer.Tick+=delegate{
+            if(!received.IsRunning || received.ElapsedMilliseconds>140) PushLevel(0);
         };
+    }
+
+    internal void Level(int value)
+    {
+        if(!recording)return;
+        received.Restart();
+        PushLevel(Math.Min(100, Math.Max(0,value))/100.0);
+    }
+    void PushLevel(double value)
+    {
+        // Newest RMS at the centre. The outer columns show the preceding 400 ms.
+        Array.Copy(levels,0,levels,1,levels.Length-1);
+        levels[0]=Math.Max(value,levels[1]*0.63);
+        for(int i=0;i<bars.Length;i++) {
+            int distance=Math.Abs(i-10);
+            var bar=bars[i];
+            double energy=levels[distance]*(1-distance*0.045);
+            bar.Height=3+21*energy;
+            bar.Opacity=0.38+0.62*Math.Min(1,energy*2);
+            Canvas.SetTop(bar,(26-bar.Height)/2);
+        }
     }
 
     Window CreateWindow()
@@ -68,59 +86,56 @@ internal sealed class VoiceIndicator
         return window;
     }
 
-    internal Border Layout(string phase, string note)
+    internal Border Layout(string phase)
     {
-        bool recording = phase == "recording";
-        dot.Fill = recording ? Brushes.LightCoral : phase == "error" ? Brushes.SandyBrown :
-                   phase == "cancelled" ? Brushes.Silver : Brushes.Aquamarine;
-        elapsed.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
-        elapsed.Text = "00:00";
-        label.Text = note;
+        recording=phase=="recording";
+        content.Child=recording?(UIElement)meter:symbol;
+        if(recording) {
+            received.Reset();
+            Array.Clear(levels,0,levels.Length);
+            PushLevel(0);
+        }
+        symbol.Stroke=phase=="error"?Brushes.SandyBrown:Brushes.Aquamarine;
+        symbol.Data=Geometry.Parse(
+            phase=="error"?"M14 3 L25 21 H3 Z M14 10 V14 M14 17 V17.2":
+            phase=="cancelled"?"M7 5 L21 19 M21 5 L7 19":
+            phase=="editing"?"M14 3 Q14 12 4 12 Q14 12 14 21 Q14 12 24 12 Q14 12 14 3 Z":
+            "M5 12 H6 M13 12 H14 M21 12 H22");
         content.Measure(new Size(Double.PositiveInfinity, Double.PositiveInfinity));
         content.Arrange(new Rect(content.DesiredSize));
         return content;
     }
 
-    internal void Show(Window main, string phase, string note)
+    internal void Show(Window main, string phase)
     {
-        timer.Stop();
+        timer.Stop();meterTimer.Stop();
         if (phase == "idle") { Hide(); return; }
         if (toast == null) toast = CreateWindow();
-        Layout(phase, note);
+        Layout(phase);
+        if(recording)meterTimer.Start();
         var bounds = System.Windows.Forms.Screen.FromHandle(GetForegroundWindow()).WorkingArea;
-        var scale = PresentationSource.FromVisual(main).CompositionTarget.TransformFromDevice;
+        var src = PresentationSource.FromVisual(main);
+        var scale = src == null ? Matrix.Identity : src.CompositionTarget.TransformFromDevice;
         toast.Width = Math.Ceiling(content.DesiredSize.Width);
         toast.Height = Math.Ceiling(content.DesiredSize.Height);
         toast.Left = Math.Round((bounds.Left + bounds.Width / 2.0) * scale.M11 - toast.Width / 2);
         toast.Top = Math.Round(bounds.Bottom * scale.M22 - toast.Height - 38);
         if (!toast.IsVisible) toast.Show();
-        if (phase == "recording")
-        {
-            if (!watch.IsRunning) watch.Restart();
-            timer.Interval = TimeSpan.FromMilliseconds(250);
+        if (phase=="done" || phase=="cancelled" || phase=="error") {
+            timer.Interval = TimeSpan.FromSeconds(phase=="error"?6:2);
             timer.Start();
-        }
-        else
-        {
-            watch.Reset();
-            if (phase == "done" || phase == "cancelled" || phase == "error")
-            {
-                timer.Interval = TimeSpan.FromSeconds(phase == "error" ? 6 : 2);
-                timer.Start();
-            }
         }
     }
 
     void Hide()
     {
-        timer.Stop();
-        watch.Reset();
+        timer.Stop();meterTimer.Stop();recording=false;received.Reset();
         if (toast != null) toast.Hide();
     }
 
     internal void Close()
     {
-        timer.Stop();
+        timer.Stop();meterTimer.Stop();recording=false;received.Reset();
         if (toast != null) toast.Close();
     }
 }

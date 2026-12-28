@@ -29,7 +29,7 @@ def _lines(text):
     return text.replace('\r\n', '\n').replace('\r', '\n').replace('\u2028', '\n').replace('\u2029', '\n')
 
 
-def refine(editor, raw):
+def refine(editor, raw, *, retry=False):
     if not editor.available:
         return Result(raw, 'transcription-only')
     if not raw.strip() or len(raw) > MAX_INPUT:
@@ -41,7 +41,8 @@ def refine(editor, raw):
     # Only apply user-configured abbreviation spellings. Never substitute a
     # rule's interpretation of the utterance or send an earlier candidate.
     message = '原话：' + normalize(source) + '\n成稿：'
-    proposed = editor.propose(message, PROMPT)
+    instruction = PROMPT + " 请换一种简洁的表达。" if retry else PROMPT
+    proposed = editor.propose(message, instruction)
     if not isinstance(proposed, str) or not proposed.strip():
         return Result(raw, 'incomplete')
     proposed = _lines(proposed)

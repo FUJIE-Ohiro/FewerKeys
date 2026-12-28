@@ -1,0 +1,47 @@
+LocalVoice Beta P4 Basic  ·  Windows x64
+简体中文   /   English   /   日本語
+
+简体中文
+完整解压 Windows 试用包，保留 _internal 文件夹。打开 LocalVoiceNative.exe。
+无需安装 Python。首次打开选择简体中文，再根据硬件推荐选择模式。
+轻量模式只转写。智能模式在本机整理。云端模式需要你自备 API。
+自定义模式可分别选模型。点击“下载并开始使用”才下载缺少的组件。
+已有模型可点“沿用已安装模型”。云端模式确认后才把待整理文字发给服务商。
+将光标放到输入框，轻按右 Alt 开始，说完再按一次。右 Ctrl 只转写，Esc 取消。
+浮窗从左到右为恢复原文、重新整理、复制结果、复制原文、历史、关闭。
+录音条随麦克风音量起伏。复制图标变橙色时请手动粘贴。
+历史记录 → 输入方式。漏字、重复或标点异常时试整段粘贴。无法粘贴或没有文字出现时换成逐字输入。
+历史记录默认仅在本机加密保存最近 20 条文字，24 小时后清理，不保存录音。
+可在“历史记录”里关闭或调整。关闭主窗口会留在托盘，右键托盘图标可退出。
+
+English
+Extract the entire Windows package. Keep _internal beside LocalVoiceNative.exe.
+Run LocalVoiceNative.exe. Python is included. Choose English on the first screen.
+Light transcribes locally. Smart also edits locally. Cloud uses your own API.
+Custom lets you pick both models. Only missing components are downloaded after
+you select Download and start. Returning users can choose Use installed models.
+Cloud sends text for editing only after you configure and confirm the provider.
+Focus a text field. Tap Right Alt to start and again to finish. Use Right Ctrl
+for verbatim text and Esc to cancel. The toolbar offers restore, rewrite,
+copy result, copy original, history and dismiss. Block paste is preferred.
+The bar shows microphone level. An amber copy icon means manual insertion.
+If paste is blocked, choose character-by-character input in History.
+History keeps up to 20 texts encrypted locally for 24 hours by default. No audio
+is saved. Adjust retention or turn it off in History. Closing the main window
+keeps the app running. Right-click the tray icon and choose Quit to stop it.
+
+日本語
+Windows 版の ZIP をすべて展開し、_internal フォルダーは移動しないでください。
+LocalVoiceNative.exe を開き、最初に日本語を選びます。Python のインストールは不要です。
+軽量は端末内で文字起こしのみ、スマートは文章整理も行います。クラウドではご自身の
+API を使います。カスタムでは音声と文章整理のモデルを個別に選択できます。
+「ダウンロードして開始」を押すと、不足分だけを取得します。導入済みの場合は
+「既存モデルを使う」を選べます。クラウドは設定と確認の後、整理対象の文字だけを送ります。
+入力欄をクリックし、右 Alt を押して録音を始め、もう一度押して終了します。
+右 Ctrl は原文入力、Esc はキャンセルです。ツールバーには左から原文復元、再整理、
+結果コピー、原文コピー、履歴、閉じるが並びます。一括貼り付けが初期設定です。
+音量バーはマイクの音量に反応します。コピーアイコンがオレンジ色なら手動で貼り付けてください。
+貼り付けできない場合は、履歴の入力方法で「一文字ずつ入力」を選んでください。
+履歴は初期設定で最新 20 件の文字を端末内に暗号化して 24 時間保存します。音声は保存しません。
+「履歴」で保存期間の変更や無効化ができます。画面を閉じても動作を続けます。
+完全に終了するにはトレイのアイコンを右クリックし、「終了」を選びます。

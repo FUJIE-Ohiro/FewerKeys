@@ -42,7 +42,7 @@ internal sealed class PadFeedback
         optIn.Checked += delegate {
             area.Visibility = Visibility.Visible;
             ShowCounts();
-            Discard("仅核对试写框中的新听写。切走或 90 秒后停止，修改不上传。");
+            Discard(L.T("仅核对试写框中的新听写。切走或 90 秒后停止，修改不上传。"));
             pad.Focus();
             RestartTimer();
         };
@@ -62,7 +62,7 @@ internal sealed class PadFeedback
 
     void ShowCounts()
     {
-        totals.Text = String.Format("本次计数　识别 {0}　整理 {1}　偏好 {2}　改主意 {3}　·　退出清空",
+        totals.Text = String.Format(L.T("本次计数　识别 {0}　整理 {1}　偏好 {2}　改主意 {3}　·　退出清空"),
             counts[0], counts[1], counts[2], counts[3]);
     }
 
@@ -91,7 +91,7 @@ internal sealed class PadFeedback
     {
         if (optIn.IsChecked != true) return;
         if (!inPad) { Stop(); return; }
-        Discard("等待本句插入试写框。");
+        Discard(L.T("等待本句插入试写框。"));
         pending = true;
         RestartTimer();
     }
@@ -108,13 +108,13 @@ internal sealed class PadFeedback
         if (start < 0 || length <= 0 || start + length > total ||
             Normal(pad.Text.Substring(start, length)) != Normal(text))
         {
-            Discard("无法确认文字范围，已跳过本句。");
+            Discard(L.T("无法确认文字范围，已跳过本句。"));
             return;
         }
         printed = Normal(text);
         original = String.IsNullOrEmpty(raw) ? printed : Normal(raw);
         check.Visibility = Visibility.Visible;
-        note.Text = "改完本句后点核对。句子两端的续写不计入，90 秒后停止。";
+        note.Text = L.T("改完本句后点核对。句子两端的续写不计入，90 秒后停止。");
         pad.TextChanged += Changed;
         RestartTimer();
     }
@@ -124,7 +124,7 @@ internal sealed class PadFeedback
         // Only edit offsets and lengths are used until the user asks to compare.
         // Treat additions at either edge as unrelated writing. Fail closed for
         // whole replacements, compound edits, and edits crossing a boundary.
-        const string uncertain = "无法确定改动范围，已跳过本句。";
+        string uncertain = L.T("无法确定改动范围，已跳过本句。");
         if (args.Changes.Count != 1) { Discard(uncertain); return; }
         foreach (var change in args.Changes)
         {
@@ -143,14 +143,14 @@ internal sealed class PadFeedback
                 length += delta;
                 reasons.Visibility = Visibility.Collapsed;
                 check.Visibility = Visibility.Visible;
-                note.Text = "本句已编辑，核对后可选择修改原因。";
+                note.Text = L.T("本句已编辑，核对后可选择修改原因。");
             }
         }
     }
 
     static string Fragment(string text)
     {
-        return text.Length > 20 ? "较长片段" : "「" + text.Replace("\n", " ") + "」";
+        return text.Length > 20 ? L.T("较长片段") : "「" + text.Replace("\n", " ") + "」";
     }
 
     void Compare()
@@ -158,13 +158,13 @@ internal sealed class PadFeedback
         if (printed == null || check.Visibility != Visibility.Visible) return;
         if (pad.Text.Length != total || start < 0 || length <= 0 || start + length > total)
         {
-            Discard("无法确认文字范围，已跳过本句。");
+            Discard(L.T("无法确认文字范围，已跳过本句。"));
             return;
         }
         string final = Normal(pad.Text.Substring(start, length));
         if (printed == final)
         {
-            note.Text = "本句没有净修改，不计数。";
+            note.Text = L.T("本句没有净修改，不计数。");
             return;
         }
         int left = 0, right = 0, max = Math.Min(printed.Length, final.Length);
@@ -174,11 +174,11 @@ internal sealed class PadFeedback
         if (right > 0 && Char.IsLowSurrogate(printed[printed.Length-right])) right--;
         string before = printed.Substring(left, printed.Length - left - right);
         string after = final.Substring(left, final.Length - left - right);
-        string difference = before.Length == 0 ? "新增" + Fragment(after)
-            : after.Length == 0 ? "删除" + Fragment(before)
+        string difference = before.Length == 0 ? L.T("新增") + Fragment(after)
+            : after.Length == 0 ? L.T("删除") + Fragment(before)
             : Fragment(before) + " → " + Fragment(after);
-        note.Text = (original == final ? "已恢复识别原文　" : "改动范围　")
-            + difference + "　·　可选修改原因";
+        note.Text = (original == final ? L.T("已恢复识别原文　") : L.T("改动范围　"))
+            + difference + L.T("　·　可选修改原因");
         pad.Focus();
         check.Visibility = Visibility.Collapsed;
         reasons.Visibility = Visibility.Visible;
@@ -191,6 +191,6 @@ internal sealed class PadFeedback
         if (counted) counts[index]++;
         ShowCounts();
         pad.Focus();
-        Discard(counted ? "已计数，不会自动改词。可继续试写。" : "本句已忽略。");
+        Discard(counted ? L.T("已计数，不会自动改词。可继续试写。") : L.T("本句已忽略。"));
     }
 }

@@ -13,7 +13,7 @@ using System.Windows.Shapes;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
 // Thin Windows view. Python owns the engines, validation and preferences.
-internal sealed class Panel
+internal sealed partial class Panel
 {
     readonly Window window;
     readonly StreamWriter output;
@@ -49,12 +49,15 @@ internal sealed class Panel
             wave.Children.Add(bar);
         }
         Get<Grid>("Caption").MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
-            if (e.LeftButton == MouseButtonState.Pressed) window.DragMove();
+            if (e.ClickCount==2) ToggleMax();
+            else if (e.LeftButton == MouseButtonState.Pressed) window.DragMove();
         };
         Button("CloseWindow").Click += delegate { window.Close(); };
-        Button("ExitApp").Click += delegate { window.Close(); };
+        Button("ExitApp").Click += delegate { ExitNow(); };
         Button("Minimize").Click += delegate { window.WindowState = WindowState.Minimized; };
-        window.Closing += delegate {
+        window.Closing += delegate(object sender,System.ComponentModel.CancelEventArgs e) {
+            if (!exiting && tray!=null && !setup && !welcoming) { e.Cancel=true; window.Hide(); return; }
+            ShutdownExtras();
             if (!exiting)
             {
                 exiting = true;
@@ -64,13 +67,13 @@ internal sealed class Panel
             ClearResult();
             Get<PasswordBox>("Secret").Clear();
         };
-        Button("CopyLast").Click += delegate { CopyText(lastText, hasSuggestion ? "原文" : "结果"); };
-        Button("CopyOther").Click += delegate { CopyText(otherText, hasSuggestion ? "建议" : "原文"); };
+        Button("CopyLast").Click += delegate { CopyText(lastText, hasSuggestion ? L.T("原文") : L.T("结果")); };
+        Button("CopyOther").Click += delegate { CopyText(otherText, hasSuggestion ? L.T("建议") : L.T("原文")); };
         Button("ToggleReview").Click += delegate { ShowComparison(!expanded); };
         Button("ClearLast").Click += delegate {
             feedback.Stop();
-            ClearResult();
-            VoiceStatus("已清除暂存的听写结果。", false);
+            ForgetCurrent();
+            VoiceStatus(L.T("已清除暂存的听写结果。"), false);
         };
         var pad = Get<TextBox>("Pad");
         // WPF fields in a window share a native HWND. Never route speech to
@@ -84,7 +87,7 @@ internal sealed class Panel
         };
         var url = Get<TextBox>("Endpoint");
         url.TextChanged += delegate { Label("UrlHint").Visibility = Visible(url.Text.Length == 0); };
-        Button("Refresh").Click += delegate { Busy("正在检测硬件…"); Send(new { op = "refresh" }); };
+        Button("Refresh").Click += delegate { Busy(L.T("正在检测硬件…")); Send(new { op = "refresh" }); };
         Button("LocalTab").Click += delegate {
             Get<PasswordBox>("Secret").Clear();
             Tab(false);
@@ -97,19 +100,20 @@ internal sealed class Panel
         Button("Seven").Click += delegate { Choose("Seven", "7b", "Qwen2.5 7B"); };
         Button("Fourteen").Click += delegate { Choose("Fourteen", "14b", "Qwen3 14B"); };
         Button("RetrySetup").Click += delegate {
-            Progress("正在重试…", -1, false);
+            Progress(L.T("正在重试…"), -1, false);
             Send(new { op = "retry" });
         };
         Button("CancelSetup").Click += delegate { window.Close(); };
         Button("Raw").Click += delegate { Local("raw"); };
         Button("Apply").Click += delegate {
-            Busy("正在检查配置…");
+            Busy(L.T("正在检查配置…"));
             var secret = Get<PasswordBox>("Secret");
             Send(new { op = "prepare", @base = url.Text.Trim(), model = Get<TextBox>("Model").Text.Trim(),
                        key = secret.Password });
             secret.Clear();
         };
         Tab(false);
+        BindExtras();
     }
 
     void Choose(string name, string target, string title, bool speech = false)
@@ -120,17 +124,16 @@ internal sealed class Panel
             if (!speech) Local(target);
             else if (target != speechSize)
             {
-                Busy("正在切换语音识别模型…");
+                Busy(L.T("正在切换语音识别模型…"));
                 Send(new { op = "speech", size = target });
             }
             return;
         }
-        string prompt = "下载 " + title + " 到这台电脑？\n\n预计下载 " + amount
-                      + "。请确认网络和磁盘空间充足。下载后会自动切换到此"
-                      + (speech ? "语音识别" : "文字整理") + "模型。";
-        if (MessageBox.Show(window, prompt, "下载本地模型", MessageBoxButton.YesNo,
-            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        Progress("正在准备下载 " + title + "…", -1, false);
+        string prompt = L.T("下载 ") + title + L.T(" 到这台电脑？\n\n预计下载 ") + L.T(amount)
+                      + L.T("。请确认网络和磁盘空间充足。下载后会自动切换到此")
+                      + (speech ? L.T("语音识别") : L.T("文字整理")) + L.T("模型。");
+        if (!Ask(prompt)) return;
+        Progress(L.T("正在准备下载 ") + title + "…", -1, false);
         Send(new { op = speech ? "downloadSpeech" : "download", size = target });
     }
 
@@ -138,17 +141,20 @@ internal sealed class Panel
     {
         if (active) feedback.Stop();
         setup = active;
+        Button("Journal").Visibility = Visible(!active);
+        if(active) HideBubble();
         Get<ScrollViewer>("SetupOverlay").Visibility = Visible(active);
         Button("ExitApp").Visibility = Get<Border>("Footer").Visibility =
             Get<ScrollViewer>("MainBody").Visibility = Visible(!active);
-        Button("CloseWindow").ToolTip = active ? "取消并退出" : "退出独立版";
+        Button("CloseWindow").ToolTip = active ? L.T("取消并退出") : L.T("隐藏到托盘");
     }
 
     void Progress(string message, int percent, bool error)
     {
         if (!setup) SetSetup(true);
-        Label("SetupTitle").Text = error ? "准备未完成" : (size.Length == 0 ? "准备本地听写" : "准备本地模型");
-        Label("SetupText").Text = message;
+        Label("SetupTitle").Text = error ? L.T("准备未完成") : (size.Length == 0 ? L.T("准备本地听写") : L.T("准备本地模型"));
+        setupMessage=message; setupPercent=percent; setupError=error;
+        Label("SetupText").Text = L.T(message);
         Label("SetupIcon").Text = error ? "\uE7BA" : "\uE896";
         Label("SetupIcon").Foreground = Brush(error ? "#A44A24" : "#116E50");
         Get<Border>("SetupMark").Background = Brush(error ? "#FFF2E8" : "#E2F5ED");
@@ -158,23 +164,23 @@ internal sealed class Panel
         Get<DockPanel>("SetupTrack").Visibility = Visible(!error);
         Label("SetupPercent").Visibility = Visible(percent >= 0);
         Label("SetupPercent").Text = progress.Value + "%";
-        Label("SetupHint").Text = error ? "请根据提示检查网络连接或可用磁盘空间，然后重试。" :
-            "可以最小化窗口等待。完成后会自动返回听写界面。";
+        Label("SetupHint").Text = error ? L.T("请根据提示检查网络连接或可用磁盘空间，然后重试。") :
+            L.T("可以最小化窗口等待。完成后会自动返回听写界面。");
         Button("RetrySetup").Visibility = Visible(error);
-        Button("CancelSetup").Content = error ? "退出" : "取消并退出";
+        Button("CancelSetup").Content = error ? L.T("退出") : L.T("取消并退出");
         if (error) Button("RetrySetup").Focus();
     }
 
     void Local(string target)
     {
         if (size == target) return;
-        Busy("正在切换本地模型…");
+        Busy(L.T("正在切换本地模型…"));
         Send(new { op = "local", size = target });
     }
 
     void Busy(string text)
     {
-        Label("Status").Text = text;
+        Label("Status").Text = L.T(text);
         Get<StackPanel>("Controls").IsEnabled = false;
         Get<Ellipse>("StatusDot").Fill = Brush("#AA7925");
     }
@@ -201,13 +207,13 @@ internal sealed class Panel
         button.Tag = mib > 0 ? amount : null;
         button.IsEnabled = installed || mib > 0;
         button.Content = (selected ? "✓  " : "") + tag.ToUpperInvariant() + "  ·  " + (installed ? use :
-            mib > 0 ? "下载 " + amount : "未安装");
+            mib > 0 ? L.T("下载 ") + amount : L.T("未安装"));
         button.Background = selected ? Brush("#F0FAF5") : Brushes.White;
         button.BorderBrush = Brush(selected ? "#228263" : "#DBE0DE");
         button.Foreground = Brush(selected ? "#087153" : "#313938");
         button.FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
-        button.ToolTip = selected ? "当前使用的本地识别模型" : installed ? "仅切换语音识别，保留文字整理设置" :
-            mib > 0 ? "确认下载并切换语音识别模型" : "此模型尚未安装";
+        button.ToolTip = selected ? L.T("当前使用的本地识别模型") : installed ? L.T("仅切换语音识别，保留文字整理设置") :
+            mib > 0 ? L.T("确认下载并切换语音识别模型") : L.T("此模型尚未安装");
     }
 
     void Tile(string name, string tag, string detail, string recommended, bool installed)
@@ -221,21 +227,22 @@ internal sealed class Panel
         string amount = !installed && downloads.ContainsKey(tag) ? downloads[tag] as string : null;
         bool available = !String.IsNullOrWhiteSpace(amount);
         button.Tag = available ? amount : null;
-        Label(name + "Detail").Text = installed ? (suggest ? "推荐  ·  " : "") + detail :
-            available ? (suggest ? "推荐下载 · " : "下载 · ") + amount.Replace("约 ", "") : "未安装";
+        Label(name + "Detail").Text = installed ? (suggest ? L.T("推荐  ·  ") : "") + detail :
+            available ? (suggest ? L.T("推荐下载 · ") : L.T("下载 · ")) + amount.Replace("约 ", "") : L.T("未安装");
         Label(name + "Detail").Foreground = Brush(suggest || available ? "#047357" : "#606C68");
         button.IsEnabled = installed || available;
-        button.ToolTip = installed ? "使用此模式" : available ? "确认下载 " + amount :
-            "请按照安装说明配置 GGUF 和 llama.cpp，再点重新检测";
+        button.ToolTip = installed ? L.T("使用此模式") : available ? L.T("确认下载 ") + L.T(amount) :
+            L.T("请按照安装说明配置 GGUF 和 llama.cpp，再点重新检测");
     }
 
     static string Memory(object number)
     {
-        return number == null ? "未知" : Convert.ToDouble(number).ToString("0.#") + " GB";
+        return number == null ? L.T("未知") : Convert.ToDouble(number).ToString("0.#") + " GB";
     }
 
     void Update(Map state)
     {
+        lastState=state;
         if (setup)
         {
             SetSetup(false);
@@ -257,53 +264,60 @@ internal sealed class Panel
             && installed.ContainsKey(suitable) && !(bool)installed[suitable])
             selected = suitable;
         string gpu = hw["gpu"].ToString().Replace("NVIDIA GeForce ", "").Replace(" Laptop GPU", " Laptop");
-        Label("Hardware").Text = gpu + (hw["vram_gib"] == null ? "" : "  ·  " + Memory(hw["vram_gib"]) + " 显存")
-                                 + "  ·  " + Memory(hw["ram_gib"]) + " 内存";
-        Label("Hardware").ToolTip = hw["cpu"] + "\n" + hw["gpu"] + "\n检测时空闲显存 " + Memory(hw["free_vram_gib"])
-                                  + "   磁盘可用 " + Memory(hw["disk_free_gib"]);
-        Label("Advice").Text = advice["reason"].ToString();
+        Label("Hardware").Text = L.T(gpu) + (hw["vram_gib"] == null ? "" : "  ·  " + Memory(hw["vram_gib"]) + L.T(" 显存"))
+                                 + "  ·  " + Memory(hw["ram_gib"]) + L.T(" 内存");
+        Label("Hardware").ToolTip = L.T((string)hw["cpu"]) + "\n" + L.T((string)hw["gpu"]) + L.T("\n检测时空闲显存 ") + Memory(hw["free_vram_gib"])
+                                  + L.T("   磁盘可用 ") + Memory(hw["disk_free_gib"]);
+        Label("Advice").Text = L.T(advice["reason"].ToString());
         var speech = state.ContainsKey("speech") ? state["speech"] as Map : null;
         Get<Grid>("SpeechRow").Visibility = Visible(speech != null);
         speechSize = speech != null ? (string)speech["size"] : "";
         if (speech != null)
         {
-            SpeechTile("Speech06", "0.6b", "日常", speech);
-            SpeechTile("Speech17", "1.7b", "备选", speech);
+            SpeechTile("Speech06", "0.6b", L.T("日常"), speech);
+            SpeechTile("Speech17", "1.7b", L.T("备选"), speech);
         }
         Button("Four").Visibility = Visible(installed.ContainsKey("4b"));
         if (installed.ContainsKey("4b"))
-            Tile("Four", "4b", "日常整理", selected, (bool)installed["4b"]);
-        Tile("Seven", "7b", "本地整理", selected, (bool)installed["7b"]);
-        Tile("Fourteen", "14b", "本地整理", selected, (bool)installed["14b"]);
-        Tile("Raw", "raw", "保留原话", selected, true);
-        Label("EditKey").Text = state["editKey"].ToString();
-        Label("RawKey").Text = state["rawKey"].ToString();
+            Tile("Four", "4b", L.T("日常整理"), selected, (bool)installed["4b"]);
+        Tile("Seven", "7b", L.T("本地整理"), selected, (bool)installed["7b"]);
+        Tile("Fourteen", "14b", L.T("本地整理"), selected, (bool)installed["14b"]);
+        Tile("Raw", "raw", L.T("保留原话"), selected, true);
+        Label("EditKey").Text = L.T(state["editKey"].ToString());
+        Label("RawKey").Text = L.T(state["rawKey"].ToString());
         bool enabled = (bool)state["enabled"];
-        Label("EditLabel").Text = !enabled ? "未开启" : raw ? "原文输入" : api ? "API 整理" : "AI 整理";
-        string hint = (bool)state["toggle"] ? "点这里，单独轻按听写键开始，再按同一个键结束。" :
-                                               "点这里，按住快捷键说话，松开后结束。";
+        Label("EditLabel").Text = !enabled ? L.T("未开启") : raw ? L.T("原文输入") : api ? L.T("API 整理") : L.T("AI 整理");
+        string hint = (bool)state["toggle"] ? L.T("点这里，单独轻按听写键开始，再按同一个键结束。") :
+                                               L.T("点这里，按住快捷键说话，松开后结束。");
         string editHint = !enabled ? null : raw ?
-            "当前仅转写。选好文字模型或启用 API 后，" + Label("EditKey").Text + " 可用 AI 整理。" :
-            "AI 可调整措辞和段落，有改动时可点“对照原文”核对。";
+            L.T("当前仅转写。选好文字模型或启用 API 后，") + Label("EditKey").Text + L.T(" 可用 AI 整理。") :
+            L.T("AI 可调整措辞和段落，有改动时可点“对照原文”核对。");
         Label("EditLabel").ToolTip = Label("EditKey").ToolTip = editHint;
         Label("Hint").Text = editHint == null ? hint : hint + "\n" + editHint;
         if (previous != size) Tab(api);
-        Button("LocalTab").Content = api ? "切回本地" : "本地模型";
-        Button("Apply").Content = api ? "更换 API" : "启用 API";
-        Label("Note").Text = state["note"].ToString();
+        if (state.ContainsKey("cloud") && (bool)state["cloud"]) {
+            state["cloud"]=false;
+            Tab(true);
+            Get<TextBox>("Endpoint").BringIntoView();
+            Get<TextBox>("Endpoint").Focus();
+        }
+        Button("LocalTab").Content = api ? L.T("切回本地") : L.T("本地模型");
+        Button("Apply").Content = api ? L.T("更换 API") : L.T("启用 API");
+        Label("Note").Text = L.T(state["note"].ToString());
         Label("Note").Visibility = Visible(Label("Note").Text.Length > 0);
         Get<StackPanel>("Controls").IsEnabled = !busy;
         if (busy)
         {
-            Busy(api ? "正在切换服务…" : "正在准备模型…");
+            Busy(api ? L.T("正在切换服务…") : L.T("正在准备模型…"));
             return;
         }
-        string status = api ? "API 整理  ·  " + state["host"] : raw ? "本地  ·  仅转写" :
-                              "本地  ·  " + size.ToUpperInvariant() + " 整理";
+        string status = api ? L.T("API 整理  ·  ") + state["host"] : raw ? L.T("本地  ·  仅转写") :
+                              L.T("本地  ·  ") + size.ToUpperInvariant() + L.T(" 整理");
         if (speechSize.Length > 0)
-            status = speechSize.ToUpperInvariant() + " 识别  ·  " + status;
+            status = speechSize.ToUpperInvariant() + L.T(" 识别  ·  ") + status;
         Label("Status").Text = status;
-        Label("ClosingHint").Text = api ? "最小化后 API 仍会生效，关闭即退出" : "最小化后仍可听写，关闭即退出";
+        Label("ClosingHint").Text = api ? L.T("API 仍在使用 · 关闭到托盘") :
+            P("关闭到托盘 · 浮窗回箭头恢复原文","Close to tray · Undo in toolbar","トレイに格納 · 戻る矢印で原文復元");
         Label("Status").ToolTip = status;
         Get<Ellipse>("StatusDot").Fill = Brush(api ? "#C47D19" : "#219A6D");
     }
@@ -324,22 +338,24 @@ internal sealed class Panel
     void VoiceStatus(string note, bool error)
     {
         var status = Label("VoiceStatus");
-        status.Text = note;
-        status.ToolTip = note;
+        status.Text = L.T(note);
+        status.ToolTip = status.Text;
         status.Foreground = Brush(error ? "#AB4A22" : "#08674D");
     }
 
-    void CopyText(string text, string label)
+    bool CopyText(string text, string label)
     {
-        if (String.IsNullOrEmpty(text)) return;
+        if (String.IsNullOrEmpty(text)) return false;
         try
         {
             Clipboard.SetText(text);
-            VoiceStatus("已复制" + label + "。", false);
+            VoiceStatus(P("已复制"+label+"。","Copied","コピーしました"), false);
+            return true;
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
-            VoiceStatus("剪贴板正被占用，请稍后重试。", true);
+            VoiceStatus(L.T("剪贴板正被占用，请稍后重试。"), true);
+            return false;
         }
     }
 
@@ -357,7 +373,7 @@ internal sealed class Panel
     {
         expanded = open && otherText != null;
         Button("ToggleReview").Visibility = Visible(otherText != null);
-        Button("ToggleReview").Content = expanded ? "收起对照" : hasSuggestion ? "查看建议" : "对照原文";
+        Button("ToggleReview").Content = expanded ? L.T("收起对照") : hasSuggestion ? L.T("查看建议") : L.T("对照原文");
         var recovery = Get<TextBox>("Recovery");
         var other = Get<TextBox>("OtherText");
         var shown = expanded || needsPreview;
@@ -379,17 +395,17 @@ internal sealed class Panel
         else if (!String.IsNullOrWhiteSpace(original) && original != text) otherText = original;
         needsPreview = previewOnly || failed;
         bool multiline = text.Contains("\n");
-        string result = hasSuggestion ? "听写原文" : multiline ? "分行结果" :
-            otherText != null ? "整理结果" : "听写结果";
-        Label("ResultLabel").Text = result + (needsPreview ? "  ·  未自动输入" : "");
-        Label("OtherLabel").Text = hasSuggestion ? "AI 建议  ·  仅供核对" : "听写原文";
+        string result = hasSuggestion ? L.T("听写原文") : multiline ? L.T("分行结果") :
+            otherText != null ? L.T("整理结果") : L.T("听写结果");
+        Label("ResultLabel").Text = result + (needsPreview ? L.T("  ·  未自动输入") : "");
+        Label("OtherLabel").Text = hasSuggestion ? L.T("AI 建议  ·  仅供核对") : L.T("听写原文");
         Label("OtherLabel").Foreground = Brush(hasSuggestion ? "#975316" : "#616C6B");
         System.Windows.Automation.AutomationProperties.SetName(Get<TextBox>("Recovery"), result);
         System.Windows.Automation.AutomationProperties.SetName(Get<TextBox>("OtherText"), Label("OtherLabel").Text);
-        Button("CopyLast").Content = hasSuggestion ? "复制原文" : multiline ? "复制分行版" : "复制结果";
-        Button("CopyLast").ToolTip = multiline ? "复制完整文字并保留换行" :
-            needsPreview ? "复制后手动粘贴到目标位置" : "复制最近一次听写结果";
-        Button("CopyOther").Content = hasSuggestion ? "复制建议" : "复制原文";
+        Button("CopyLast").Content = hasSuggestion ? L.T("复制原文") : multiline ? L.T("复制分行版") : L.T("复制结果");
+        Button("CopyLast").ToolTip = multiline ? L.T("复制完整文字并保留换行") :
+            needsPreview ? L.T("复制后手动粘贴到目标位置") : L.T("复制最近一次听写结果");
+        Button("CopyOther").Content = hasSuggestion ? L.T("复制建议") : L.T("复制原文");
         Get<StackPanel>("ResultActions").Visibility = Visibility.Visible;
         ShowComparison(hasSuggestion);
     }
@@ -402,6 +418,7 @@ internal sealed class Panel
         var pad = Get<TextBox>("Pad");
         if (phase == "recording")
         {
+            if (!preview) { HideBubble(); listening=true; }
             padTarget = window.IsActive && pad.IsKeyboardFocused && !setup;
             feedback.Recording(padTarget);
         }
@@ -422,13 +439,26 @@ internal sealed class Panel
                 else
                 {
                     phase = "error";
-                    note = "试写区未选中或位置已改变，请复制听写结果。";
+                    note = L.T("试写区未选中或位置已改变，请复制听写结果。");
                 }
             }
             if (!inserted) feedback.Stop();
+            if (!preview) {
+                target = null;
+                if (!inserted && phase=="done" && data.ContainsKey("hwnd")) {
+                    target = new Delivery(data);
+                    if (data.ContainsKey("paste") && (bool)data["paste"]) {
+                        if (!target.Paste(Delivery.Inline(text))) {
+                            note=L.T("未自动粘贴，请复制结果");
+                            phase="error"; target=null;
+                        } else note=L.T("已请求粘贴，请核对");
+                    }
+                }
+                Remember(text,original,inserted,phase=="error");
+            }
             ShowResult(text, original, suggestion, previewOnly, phase == "error");
-            if (previewOnly && String.IsNullOrWhiteSpace(note)) note = "多行结果请复制后粘贴。";
-            if (hasSuggestion && String.IsNullOrWhiteSpace(note)) note = "已保留原文，请核对 AI 建议。";
+            if (previewOnly && String.IsNullOrWhiteSpace(note)) note = L.T("多行结果请复制后粘贴。");
+            if (hasSuggestion && String.IsNullOrWhiteSpace(note)) note = L.T("已保留原文，请核对 AI 建议。");
         }
         if (phase == "done" || phase == "error" || phase == "cancelled" || phase == "idle")
             padTarget = false;
@@ -436,18 +466,24 @@ internal sealed class Panel
         {
             switch (phase)
             {
-                case "recording": note = "正在录音，按 Esc 取消"; break;
-                case "recognizing": note = "正在识别…"; break;
-                case "editing": note = "正在整理…"; break;
-                case "error": note = "听写未完成"; break;
-                case "done": note = "听写完成"; break;
-                case "cancelled": note = "已取消录音"; break;
+                case "recording": note = L.T("正在录音，按 Esc 取消"); break;
+                case "recognizing": note = L.T("正在识别…"); break;
+                case "editing": note = L.T("正在整理…"); break;
+                case "error": note = L.T("听写未完成"); break;
+                case "done": note = L.T("听写完成"); break;
+                case "cancelled": note = L.T("已取消录音"); break;
                 case "idle": break;
                 default: return;
             }
         }
         if (!String.IsNullOrWhiteSpace(note)) VoiceStatus(note, phase == "error");
-        if (!preview) indicator.Show(window, phase, note);
+        if (!preview) {
+            if (phase=="done" || phase=="error" || phase=="cancelled") listening=false;
+            if (!String.IsNullOrWhiteSpace(text)) {
+                indicator.Show(window,"idle");
+                Bubble();
+            } else indicator.Show(window, phase);
+        }
     }
 
     void InsertInPad(TextBox pad, string text, string original)
@@ -466,6 +502,8 @@ internal sealed class Panel
         if (exiting) return;
         switch ((string)data["op"])
         {
+            case "welcome": Welcome(data);break;
+            case "rewrite": Rewritten(data); break;
             case "show":
                 window.Show();
                 window.WindowState = WindowState.Normal;
@@ -475,8 +513,12 @@ internal sealed class Panel
                 Progress((string)data["text"], Convert.ToInt32(data["progress"]), (bool)data["error"]);
                 break;
             case "state":
+                Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Visible;
+                Get<ScrollViewer>("MainBody").Visibility=Visibility.Visible;
+                Get<Border>("Footer").Visibility=Visibility.Visible;
                 Update(data);
                 break;
+            case "level": indicator.Level(Convert.ToInt32(data["value"])); break;
             case "voice":
                 Voice(data, false);
                 break;
@@ -486,11 +528,10 @@ internal sealed class Panel
                     Send(new { op = "cancel" });
                     break;
                 }
-                string prompt = "要将智能听写的文字交给 " + data["host"] + " 整理吗？\n\n"
-                    + ((bool)data["local"] ? "这是本机服务。" : "文字将发送到这台远程服务器。")
-                    + "录音和原文听写留在本机。\n切回本地或退出独立版后，本次 API 配置失效。";
-                bool yes = MessageBox.Show(window, prompt, "启用本次 API 整理", MessageBoxButton.YesNo,
-                                  MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+                string prompt = L.T("要将智能听写的文字交给 ") + data["host"] + L.T(" 整理吗？\n\n")
+                    + ((bool)data["local"] ? L.T("这是本机服务。") : L.T("文字将发送到这台远程服务器。"))
+                    + L.T("录音和原文听写留在本机。\n切回本地或退出独立版后，本次 API 配置失效。");
+                bool yes = Ask(prompt);
                 Send(new { op = yes ? "confirm" : "cancel" });
                 break;
         }
@@ -524,9 +565,12 @@ internal sealed class Panel
             panel.Preview(args[2]);
             return 0;
         }
+        panel.BeginExtras();
         var work = SystemParameters.WorkArea;
+        view.MinHeight = Math.Min(view.MinHeight,work.Height);
+        view.MinWidth = Math.Min(view.MinWidth,work.Width);
         view.Height = Math.Min(view.Height, work.Height);
-        if (work.Width < view.Width)
+        if (work.Width < 695)
         {
             double scale = work.Width / view.Width;
             ((Grid)view.Content).LayoutTransform = new ScaleTransform(scale, scale);
@@ -538,6 +582,7 @@ internal sealed class Panel
             new Thread(panel.Read) { IsBackground = true }.Start();
             panel.Send(new { op = "ready" });
             panel.Get<TextBox>("Pad").Focus();
+            panel.Send(new { op="delivery", paste=panel.journal.PasteAll });
         };
         return app.Run(view);
     }
@@ -671,9 +716,10 @@ internal sealed class Panel
             File.WriteAllBytes(System.IO.Path.Combine(directory, mode + ".png"),
                 Png(root, (int)dimensions.Width, (int)dimensions.Height));
         }
-        var sample = indicator.Layout("recording", editKey + " 本地整理  ·  再按结束，Esc 取消");
+        var sample = indicator.Layout("recording");
         File.WriteAllBytes(System.IO.Path.Combine(directory, "recording.png"),
             Png(sample, (int)Math.Ceiling(sample.ActualWidth), (int)Math.Ceiling(sample.ActualHeight)));
+        if (fixture.ContainsKey("speech")) PreviewExtras(directory, fixture);
         // Reuse the vector mark for the taskbar and shortcut.
         var visual = new DrawingVisual();
         using (DrawingContext dc = visual.RenderOpen())

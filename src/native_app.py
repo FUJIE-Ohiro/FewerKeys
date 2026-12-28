@@ -28,7 +28,8 @@ from native_edit import refine
 from native_assets import prepare, ready, selected, speech_state, switch_speech, weights
 from native_speech import Recognizer
 from session import Session, saved_model
-from usage import Activity
+from usage import Activity, write_json
+import secrets
 from vram_budget import Budget, DriverMemory
 from win_voice import VoiceIO
 
@@ -62,12 +63,15 @@ class NativeSession(Session):
             from session import local_editor
             self.current = local_editor(legacy)
         self.speech_size = selected()
+        self.grant = secrets.token_hex(16)
 
     @property
     def default_local(self):
         # A temporary VRAM shortage at startup should not pin a saved
         # local editor to raw mode for the whole session. The live budget
         # will reassess at dictation time. Keep hardware and installation constraints.
+        if self.preference == 'raw':
+            return 'raw'
         if (self.live_budget and self.preference not in self.advice['options']
                 and self.installed.get(self.preference)):
             capacity = dict(self.hardware, free_vram_gib=self.hardware.get('vram_gib'))
@@ -82,7 +86,7 @@ class NativeSession(Session):
         return ''
 
     def state(self, *args, **kwargs):
-        return dict(super().state(*args, **kwargs), speech=speech_state(self.speech_size))
+        return dict(super().state(*args, **kwargs), speech=speech_state(self.speech_size), grant=self.grant)
 
 
 class Application:
@@ -117,20 +121,80 @@ class Application:
             raise Cancelled()
 
     def provision(self):
-        while not self.stopped() and not ready():
-            self.retry.clear()
+        """No network request until the user chooses a setup plan."""
+        if ready() and (DATA / 'onboarded.json').exists() and '--wizard' not in sys.argv:
+            return False
+        session = NativeSession()
+        state = session.state()
+        state.update(op='welcome', cached=ready())
+        self.panel.send(state)
+        while not self.stopped():
             try:
-                prepare(self.progress, self.quit)
-            except Cancelled:
-                raise
-            except Exception as exc:
-                note = str(exc) if isinstance(exc, RuntimeError) else '组件准备失败，请检查网络和可用空间。'
-                self.progress(note, -1, True)
-                while not self.stopped() and not self.retry.wait(.25):
-                    pass
+                plan = self.commands.get(timeout=.25)
+            except Empty:
+                continue
+            if isinstance(plan, dict) and plan.get('op') == 'delivery':
+                self.initial_paste = plan.get('paste') is True
+            if not isinstance(plan, dict) or plan.get('op') != 'plan':
+                continue
+            if plan.get('keep') and ready():
+                write_json(DATA / 'onboarded.json', {'version': 1})
+                return False
+            speech, editor = plan.get('speech'), plan.get('editor')
+            if speech not in ('0.6b', '1.7b') or editor not in ('4b', '7b', '14b', 'raw', 'api'):
+                continue
+            if editor not in ('api', 'raw') and not (
+                    state['installed'].get(editor) or editor in state['downloads']):
+                continue
+            while not self.stopped():
+                self.retry.clear()
+                try:
+                    prepare(self.progress, self.quit, speech)
+                    if editor not in ('api', 'raw') and not state['installed'].get(editor):
+                        install_model(editor, self.progress, self.quit)
+                    if self.stopped():
+                        raise Cancelled()
+                    write_json(DATA / 'native-speech.json', {'size': speech})
+                    write_json(DATA / 'native-editor.json', {'local': 'raw' if editor == 'api' else editor})
+                    write_json(DATA / 'onboarded.json', {'version': 1})
+                    return editor == 'api'
+                except Cancelled:
+                    raise
+                except Exception as exc:
+                    note = str(exc) if isinstance(exc, RuntimeError) else '组件准备失败，请检查网络和可用空间。'
+                    self.progress(note, -1, True)
+                    while not self.stopped() and not self.retry.wait(.25):
+                        pass
+
+    def reedit(self, message):
+        # Reuse recognised text only. An explicit API confirmation is bound
+        # to the current provider session, never to a saved history entry.
+        source = message.get('source')
+        editor = self.session.current
+        answer = dict(op='rewrite', ticket=message.get('ticket'), reason='unavailable')
+        if isinstance(source, str) and editor.available and not self.voice.recording:
+            if editor.size == 'api' and message.get('grant') != self.session.grant:
+                answer['reason'] = 'confirm'
+            elif not self.voice._permit_editor(editor):
+                answer['reason'] = 'memory'
+            else:
+                try:
+                    result = refine(editor, source, retry=True)
+                    answer.update(reason=result.reason, text=result.suggestion or result.text)
+                    if editor.size != 'api':
+                        self.activity.edited(time.monotonic())
+                except Exception:
+                    answer['reason'] = 'failed'
+        self.panel.send(answer)
 
     def configure(self, message):
         send = self.panel.send
+        if message.get('op') == 'delivery':
+            self.io.paste_all = message.get('paste') is True
+            return
+        if message.get('op') == 'rewrite':
+            self.voice.settle()
+            return self.reedit(message)
         if self.voice.recording:
             send(self.session.state('请先结束本次录音，再切换模式。'))
             return
@@ -161,6 +225,8 @@ class Application:
             if self.stopped():
                 return
             message = dict(op='local', size=size)
+        if message.get('op') in ('confirm', 'local'):
+            self.session.grant = secrets.token_hex(16)
         self.session.handle(message, self, send, lambda: None)
 
     def listen(self):
@@ -171,7 +237,7 @@ class Application:
             if not self.session.pending:
                 self.accept_keys.set()
             try:
-                command = self.commands.get(timeout=.25)
+                command = self.commands.get(timeout=.025 if self.voice.recording else .25)
             except Empty:
                 command = None
             self.accept_keys.clear()
@@ -182,6 +248,10 @@ class Application:
                     self.configure(command)
                 elif command and command[0] >= accept_after and not self.session.pending:
                     self.voice.press(command[1])
+                if self.voice.recording:
+                    level = self.io.poll_level()
+                    if level is not None:
+                        self.panel.send(dict(op='level', value=level))
                 self.voice.tick(time.monotonic())
             except Cancelled:
                 return
@@ -207,7 +277,7 @@ class Application:
             self.panel.show()
             if not self.panel.ready.wait(15):
                 raise RuntimeError('无法打开独立版窗口。')
-            self.provision()
+            cloud = self.provision()
             if self.stopped():
                 return
             driver = DriverMemory()
@@ -220,14 +290,31 @@ class Application:
             stack.callback(speech.close)
             pool = stack.enter_context(ThreadPoolExecutor(max_workers=2))
             self.io = VoiceIO(self.hotkey, enabled=self.accept_keys.is_set)
+            self.io.paste_all = getattr(self, 'initial_paste', True)
             stack.callback(self.io.close)
             self.voice = Dictation(self.io, speech, self.session, self.activity, self.panel, self.stopped,
                                    pool, budget=budget)
             self.io.start()
             # Avoid allocating another large model just by opening the B window.
             # Only start an editor when the current memory budget allows it.
-            if self.panel.send(self.session.state()):
+            if self.panel.send(dict(self.session.state(), cloud=bool(cloud))):
                 self.listen()
+
+
+def startup_error(error):
+    try:
+        language = json.loads((DATA / 'interface.json').read_text('utf-8')).get('language')
+    except (ValueError, AttributeError, OSError):
+        language = None
+    running = '已在运行' in str(error)
+    if language == 'zh':
+        return str(error)
+    if language == 'ja':
+        return ('LocalVoice は起動済みです。トレイから開いてください。' if running else
+                '起動できません。インストールとショートカットを確認してください。')
+    text = ('LocalVoice is running. Open it from the tray.' if running else
+            'Unable to start. Check the installation and keyboard shortcuts.')
+    return text if language == 'en' else text + '\n' + str(error) + '\nLocalVoice を起動できません。'
 
 
 def package_check():
@@ -290,5 +377,5 @@ if __name__ == '__main__':
         if sys.stderr is not None:
             raise
         if '--package-check' not in sys.argv and '--check-audio' not in sys.argv:
-            ctypes.windll.user32.MessageBoxW(0, str(error), 'LocalVoice 独立版 B', 48)
+            ctypes.windll.user32.MessageBoxW(0, startup_error(error), 'LocalVoice', 48)
         sys.exit(2)

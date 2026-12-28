@@ -7,6 +7,7 @@ emits actions only. No typed text, key history or clipboard access.
 import ctypes as c
 from ctypes import wintypes as w
 import re
+import math
 import sys
 import threading
 
@@ -225,54 +226,103 @@ class _RightTaps(_Hotkeys):
             self.ready.set()
 
 
+def _amplitude(pcm):
+    """16 kHz mono PCM16 to a display-only level. Never change ASR samples."""
+    values = memoryview(pcm).cast('h')
+    if not values:
+        return 0
+    mean = sum(values) / len(values)
+    power = max(0.0, sum(v * v for v in values) / len(values) - mean * mean)
+    db = 10 * math.log10(max(power, 1.0) / 32768**2)
+    return round(min(1.0, max(0.0, (db + 58) / 48)) * 100)
+
+
 class _Capture:
-    """One bounded memory buffer. waveInStop also returns partial buffers."""
+    """One waveIn stream, a queue of 40 ms blocks and a bounded PCM transcript."""
+
+    BLOCK = 1280
+    COUNT = 48
+    DONE = 1  # WHDR_DONE: WinMM has handed the buffer back to us.
 
     def __init__(self, mm):
         self.mm = mm
         self.device = w.HANDLE()
-        self.buffer = c.create_string_buffer(16000 * 2 * _LIMIT_SECONDS)
-        self.header = _Header(c.addressof(self.buffer), len(self.buffer))
-        self.prepared = False
+        self.storage = c.create_string_buffer(self.BLOCK * self.COUNT)
+        self.blocks = [_Header(c.addressof(self.storage) + self.BLOCK*i, self.BLOCK)
+                       for i in range(self.COUNT)]
+        self.prepared = []
+        self.cursor = 0
+        self.audio = bytearray()
 
-    def _header(self, fn):
-        return fn(self.device, c.byref(self.header), c.sizeof(self.header))
+    def _header(self, fn, header):
+        return fn(self.device, c.byref(header), c.sizeof(header))
 
     def start(self):
         pcm = _Format(1, 1, 16000, 32000, 2, 16, 0)
-        # WAVE_MAPPER uses the default input device and the system PCM converter.
         if self.mm.waveInOpen(c.byref(self.device), 0xffffffff, c.byref(pcm), 0, 0, 0):
             raise RuntimeError('无法打开默认麦克风，请检查设备及 Windows 麦克风权限。')
         try:
-            if self._header(self.mm.waveInPrepareHeader):
-                raise RuntimeError('无法准备录音缓冲区。')
-            self.prepared = True
-            if self._header(self.mm.waveInAddBuffer) or self.mm.waveInStart(self.device):
+            for block in self.blocks:
+                if self._header(self.mm.waveInPrepareHeader, block):
+                    raise RuntimeError('无法准备录音缓冲区。')
+                self.prepared.append(block)
+                if self._header(self.mm.waveInAddBuffer, block):
+                    raise RuntimeError('录音启动失败，请检查默认麦克风。')
+            if self.mm.waveInStart(self.device):
                 raise RuntimeError('录音启动失败，请检查默认麦克风。')
         except Exception:
             self.close()
             raise
 
+    def _take(self, block):
+        n = block.recorded
+        if n > self.BLOCK or n % 2:
+            raise RuntimeError('没有收到有效音频，请检查麦克风后重试。')
+        if len(self.audio) + n >= 32000 * _LIMIT_SECONDS:
+            raise RuntimeError('录音超时，请分段听写。')
+        pcm = c.string_at(block.data, n)
+        self.audio.extend(pcm)
+        return pcm
+
+    def poll_level(self):
+        peak = None
+        for _ in range(self.COUNT):
+            block = self.blocks[self.cursor]
+            if not block.flags & self.DONE:
+                break
+            pcm = self._take(block)
+            block.recorded = 0
+            block.flags &= ~self.DONE
+            if self._header(self.mm.waveInAddBuffer, block):
+                raise RuntimeError('录音被中断，请检查默认麦克风。')
+            self.cursor = (self.cursor + 1) % self.COUNT
+            peak = max(peak or 0, _amplitude(pcm))
+        return peak
+
     def close(self):
         if self.device:
             self.mm.waveInReset(self.device)
-            if self.prepared and self._header(self.mm.waveInUnprepareHeader):
-                raise RuntimeError('无法释放录音缓冲区，请重新打开程序。')
-            self.prepared = False
+            for block in self.prepared[:]:
+                if self._header(self.mm.waveInUnprepareHeader, block):
+                    raise RuntimeError('无法释放录音缓冲区，请重新打开程序。')
+                self.prepared.remove(block)
             if self.mm.waveInClose(self.device):
                 raise RuntimeError('无法释放默认麦克风，请重新打开程序。')
             self.device = w.HANDLE()
+            self.audio.clear()
 
     def finish(self):
         try:
-            if self.mm.waveInStop(self.device):
+            if self.mm.waveInStop(self.device) or self.mm.waveInReset(self.device):
                 raise RuntimeError('录音被中断，请检查默认麦克风。')
-            n = self.header.recorded
-            if n >= len(self.buffer):
-                raise RuntimeError('录音超时，请分段听写。')
-            if not n or n % 2:
+            # Drain returned buffers in queue order, including the last partial block.
+            for i in range(self.COUNT):
+                block = self.blocks[(self.cursor+i) % self.COUNT]
+                if block.recorded:
+                    self._take(block)
+            if not self.audio:
                 raise RuntimeError('没有收到有效音频，请检查麦克风后重试。')
-            return self.buffer[:n]
+            return bytes(self.audio)
         finally:
             self.close()
 
@@ -313,6 +363,7 @@ def _events(text):
 
 class VoiceIO:
     def __init__(self, callback, *, enabled=lambda: True):
+        self.paste_all = False
         self.ui, self.mm = _apis()
         self.callback = callback
         self.hotkeys = _RightTaps(self.ui, callback, enabled)
@@ -383,11 +434,19 @@ class VoiceIO:
             finally:
                 self._disarm()
 
+    def poll_level(self):
+        with self.lock:
+            return self.capture.poll_level() if self.capture else None
+
     def insert(self, text):
         with self.lock:
             target, self.target = self.target, None
             events = _events(text)
             if self.capture or not target or target != _target(self.ui):
+                raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
+            if self.paste_all:
+                return 'paste'  # the STA panel revalidates focus before a single paste
+            if target != _target(self.ui):
                 raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
             if self.ui.SendInput(len(events), events, c.sizeof(_Input)) != len(events):
                 raise RuntimeError('未能完整输入，请检查目标窗口及权限。')

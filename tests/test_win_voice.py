@@ -139,6 +139,35 @@ class WindowsAudioTests(unittest.TestCase):
         types = (voice._Format, voice._Header, voice._Gui, voice._Input, voice._KeyEvent)
         self.assertEqual([c.sizeof(t) for t in types], [18, 48, 72, 40, 24])
 
+    def test_live_level_and_lossless_tail_across_buffer_wrap(self):
+        self.assertIsNone(self.io.poll_level())
+        self.io.begin()
+        session = self.io.capture
+        expected = bytearray()
+        for i in range(session.COUNT * 2 + 3):
+            self.assertIsNone(self.io.poll_level())
+            buf = session.blocks[session.cursor]
+            value = (i % 3) * 4200
+            pcm = (value.to_bytes(2, 'little', signed=True) +
+                   (-value).to_bytes(2, 'little', signed=True)) * (session.BLOCK // 4)
+            c.memmove(buf.data, pcm, len(pcm))
+            buf.recorded = len(pcm)
+            buf.flags |= session.DONE
+            expected.extend(pcm)
+            level = self.io.poll_level()
+            self.assertEqual(level == 0, value == 0)
+            if i % 3 == 2:
+                self.assertGreater(level, previous)
+            previous = level
+        self.assertEqual(self.io.finish(), bytes(expected) + self.mm.pcm)
+        self.assertIsNone(self.io.poll_level())
+        self.assertFalse(session.audio)
+
+    def test_level_ignores_dc_and_tracks_real_signal(self):
+        self.assertEqual(voice._amplitude(bytes(1280)), 0)
+        self.assertEqual(voice._amplitude(bytes([0, 42])*640), 0)
+        self.assertEqual(voice._amplitude(bytes([255,127,0,128])*320), 100)
+
     def test_registration_and_recording_lifecycle(self):
         self.io.start()
         self.assertFalse(self.mm.opened)
@@ -220,7 +249,7 @@ class WindowsAudioTests(unittest.TestCase):
         self.io.cancel()
         self.assertNotIn(0x1b, self.ui.keys)
         self.assertFalse(self.mm.opened)
-        self.mm.waveInUnprepareHeader.assert_called_once()
+        self.assertEqual(self.mm.waveInUnprepareHeader.call_count, voice._Capture.COUNT)
         with self.assertRaises(RuntimeError):
             self.io.insert('取消')
         self.ui.SendInput.assert_not_called()
@@ -290,6 +319,34 @@ class WindowsAudioTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, '焦点'):
                     self.io.insert('保护原窗口')
                 self.ui.SendInput.assert_not_called()
+
+    def test_bulk_delivery_across_apps_is_single_use(self):
+        self.io.paste_all = True
+        self.io.begin()
+        self.io.finish()
+        self.assertEqual(self.io.insert('中文 English 123。'), 'paste')
+        self.ui.SendInput.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            self.io.insert('duplicate')
+        self.io.paste_all = False
+        self.io.begin()
+        self.io.finish()
+        self.io.insert('fallback')
+        self.ui.SendInput.assert_called_once()
+
+    def test_wechat_delivers_once_by_paste_and_requires_stable_target(self):
+        self.io.paste_all = True
+        self.io.begin()
+        self.io.finish()
+        self.assertEqual(self.io.insert('一个 GitHub 的链接。'), 'paste')
+        with self.assertRaises(RuntimeError):
+            self.io.insert('重复')
+        self.io.begin()
+        self.io.finish()
+        self.ui.focus = 99
+        with self.assertRaises(RuntimeError):
+            self.io.insert('不同窗口')
+        self.ui.SendInput.assert_not_called()
 
     def test_unicode_pairs_without_control_keys_or_repeat(self):
         self.io.begin()

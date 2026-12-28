@@ -1,9 +1,9 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="LocalVoice 独立版 B" Width="734" Height="680" WindowStartupLocation="CenterScreen"
-        ResizeMode="CanMinimize" WindowStyle="None" Background="White" Foreground="#1B2121"
+        Title="LocalVoice 独立版 B" Width="782" Height="730" MinWidth="695" MinHeight="440" WindowStartupLocation="CenterScreen"
+        ResizeMode="CanResizeWithGrip" WindowStyle="None" Background="White" Foreground="#1B2121"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0"/>
+    <WindowChrome CaptionHeight="0" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="0"/>
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <SolidColorBrush x:Key="Muted" Color="#616C6B"/>
@@ -103,10 +103,12 @@
         </Border>
         <TextBlock Text="LocalVoice" FontFamily="Segoe UI" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,-2,0,0"/>
         <Border CornerRadius="7" Background="#E2F5ED" Padding="9,4" Margin="11,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="独立版 B" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Green}"/>
+          <TextBlock Text="Beta" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Green}"/>
         </Border>
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <ComboBox x:Name="Locale" Width="107" Height="30" VerticalContentAlignment="Center" Margin="0,0,7,0"/>
+        <Button x:Name="Journal" Foreground="{StaticResource Green}" Content="历史记录"/>
         <Button x:Name="ExitApp" ToolTip="停止听写并退出独立版" Margin="0,0,9,0">
           <StackPanel Orientation="Horizontal">
             <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7E8;" FontSize="15" VerticalAlignment="Center"/>
@@ -114,7 +116,8 @@
           </StackPanel>
         </Button>
         <Button x:Name="Minimize" ToolTip="最小化并继续听写" Width="38" Height="32" FontFamily="Segoe MDL2 Assets" Content="&#xE921;"/>
-        <Button x:Name="CloseWindow" ToolTip="退出独立版" Width="38" Height="32" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;"/>
+        <Button x:Name="Maximize" Width="34" Height="32" FontFamily="Segoe MDL2 Assets" Content="&#xE922;"/>
+        <Button x:Name="CloseWindow" ToolTip="隐藏到托盘" Width="38" Height="32" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;"/>
       </StackPanel>
     </Grid>
     <ScrollViewer x:Name="MainBody" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
@@ -145,12 +148,13 @@
               </StackPanel>
               <Grid>
                 <TextBox x:Name="Pad" Style="{StaticResource Field}" AcceptsReturn="True" TextWrapping="Wrap"
-                         Height="72" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Padding="10,8" AutomationProperties.Name="听写试用区"/>
+                         MinHeight="82" MaxHeight="170" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Padding="10,8" AutomationProperties.Name="听写试用区"/>
                 <TextBlock x:Name="Hint" Margin="15,12,12,0" Foreground="#65766E" IsHitTestVisible="False"
                            FontSize="14" LineHeight="23" TextWrapping="Wrap"/>
               </Grid>
               <DockPanel Height="31" Margin="1,6,0,0">
                 <StackPanel x:Name="ResultActions" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+                  <Button x:Name="Redo" Content="重新整理" Foreground="{StaticResource Green}" Padding="6,3"/>
                   <Button x:Name="ToggleReview" Padding="7,3" Visibility="Collapsed" Foreground="{StaticResource Green}"/>
                   <Button x:Name="CopyLast" Padding="9,3" Foreground="{StaticResource Green}" Content="复制结果"/>
                   <Button x:Name="ClearLast" Padding="6,3" Foreground="#5C6C67" Content="清除" ToolTip="清除暂存的听写结果，保留试写框内容"/>
@@ -212,8 +216,8 @@
             <TextBlock Text="文字整理" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"/>
             <Border Background="#F0F2F1" CornerRadius="11" Padding="3" HorizontalAlignment="Right">
               <StackPanel Orientation="Horizontal">
-                <Button x:Name="LocalTab" Width="88" Content="本地模型"/>
-                <Button x:Name="ApiTab" Width="88" Content="API 服务"/>
+                <Button x:Name="LocalTab" Width="110" Content="本地模型"/>
+                <Button x:Name="ApiTab" Width="110" Content="API 服务"/>
               </StackPanel>
             </Border>
           </Grid>
@@ -302,11 +306,14 @@
     </ScrollViewer>
     <Border x:Name="Footer" Grid.Row="2" BorderBrush="#E6EBE9" BorderThickness="0,1,0,0" Margin="32,0">
       <DockPanel LastChildFill="True">
-        <TextBlock x:Name="ClosingHint" Text="最小化后仍可听写，关闭即退出" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
+        <TextBlock x:Name="ClosingHint" Text="最小化后仍可听写，关闭到托盘" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
         <Ellipse x:Name="StatusDot" Fill="#67837A" Width="8" Height="8" Margin="1,0,9,0"/>
         <TextBlock x:Name="Status" Text="正在启动…" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
+    <ScrollViewer x:Name="Workspace" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" Background="White" VerticalScrollBarVisibility="Auto">
+      <StackPanel x:Name="WorkspaceBody" Margin="38,8,38,30" MaxWidth="810"/>
+    </ScrollViewer>
     <ScrollViewer x:Name="SetupOverlay" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" Background="White"
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <Grid Margin="32,8,32,36">

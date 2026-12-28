@@ -1,4 +1,4 @@
-"""P3 contract tests. Editorial choices belong to the selected model."""
+"""P4 contract tests. Editorial choices belong to the selected model."""
 import unittest
 from unittest.mock import Mock, patch
 
@@ -7,6 +7,17 @@ from optional_api import ApiEditor
 
 
 class AiEditTests(unittest.TestCase):
+    def test_public_retry_reuses_original_and_basic_instructions(self):
+        from config import ASSETS
+        self.assertEqual(PROMPT, (ASSETS / 'basic.txt').read_text(encoding='utf-8').strip())
+        editor = Mock(available=True)
+        editor.propose.return_value = 'See you tomorrow.'
+        refine(editor, 'See you tomorrow', retry=True)
+        message, instruction = editor.propose.call_args.args
+        self.assertEqual(message, '原话：See you tomorrow\n成稿：')
+        self.assertTrue(instruction.startswith(PROMPT))
+        self.assertNotEqual(instruction, PROMPT)
+
     def test_one_pass_for_every_kind_of_speech(self):
         for raw, edited in [
                 ('我本来以为是早上八点出门，我说错了，我现在看了一下是明天晚上七点。', '明晚七点出门。'),

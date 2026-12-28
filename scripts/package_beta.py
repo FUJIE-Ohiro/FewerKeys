@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'dist/LocalVoiceNative'
-NAME = 'LocalVoice-Beta-P3-Basic-Windows-x64'
+NAME = 'LocalVoice-Beta-P4-Basic-Windows-x64'
 NOTICE = ('expat.txt', 'libmpdec.txt', 'zlib.txt')
 WINDOWS_RUNTIME = ('api-ms-win-', 'ucrtbase', 'vcruntime', 'msvcp', 'concrt')
 ALLOWED = {'.dll', '.exe', '.pyd', '.zip', '.txt', '.md', '.xaml', '.ico'}
@@ -56,8 +56,8 @@ def main():
         tmp = Path(tmp)
         payload = tmp / target.name
         with zipfile.ZipFile(payload, 'x', zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
-            guide = (ROOT / 'docs/start-zh.txt').read_text('utf8')
-            archive.writestr('LocalVoice-Beta/00-试用说明.txt', guide.replace('\n', '\r\n').encode('utf-8-sig'))
+            guide = (ROOT / 'docs/START.txt').read_text('utf8')
+            archive.writestr('LocalVoice-Beta/START.txt', guide.replace('\n', '\r\n').encode('utf-8-sig'))
             for name, src in files.items():
                 archive.write(src, 'LocalVoice-Beta/' + name)
             archive.write(copyright_file, 'LocalVoice-Beta/licenses/PyInstaller.txt')

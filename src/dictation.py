@@ -197,14 +197,19 @@ class Dictation:
         try:
             internal = self.io.target_is_panel(self.panel.pid)
             if not internal:
+                target = getattr(self.io, 'target', None)
+                if isinstance(target, tuple):
+                    extra.update(hwnd=target[0], focus=target[1])
                 # Never send a line break to a chat box. Keep the formatted
                 # version in the panel for explicit copying and comparison.
                 if formatted:
                     inline = ' '.join(line.strip() for line in text.splitlines() if line.strip())
-                    self.io.insert(inline)
+                    delivery = self.io.insert(inline)
                     note = '已单行输入，分行版可复制'
                 else:
-                    self.io.insert(text)
+                    delivery = self.io.insert(text)
+                if delivery == 'paste':
+                    extra['paste'] = True
         except (RuntimeError, OSError):
             self.notify('error', '未能确认输入，请在独立版窗口复制结果。', text=text, **extra)
             return

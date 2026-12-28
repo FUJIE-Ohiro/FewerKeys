@@ -38,7 +38,8 @@ def ensure_built() -> Path:
         raise FileNotFoundError(f'Windows .NET Framework 4.x compiler missing: {compiler}')
     references = (
         'System', 'System.Core', 'System.Xaml', 'System.Xml', 'System.Web.Extensions',
-        'System.Windows.Forms', 'System.Drawing',
+        'System.Windows.Forms', 'System.Drawing', 'System.Security',
+        'WPF/UIAutomationClient', 'WPF/UIAutomationTypes',
         'WPF/WindowsBase', 'WPF/PresentationCore', 'WPF/PresentationFramework',
     )
     runtime.mkdir(parents=True, exist_ok=True)
