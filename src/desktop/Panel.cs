@@ -21,6 +21,7 @@ internal sealed partial class Panel
     readonly VoiceIndicator indicator = new VoiceIndicator();
     readonly PadFeedback feedback;
     bool exiting, setup, padTarget;
+    Delivery recordingTarget;
     string lastText, otherText;
     bool hasSuggestion, needsPreview, expanded;
     Map downloads = new Map();
@@ -141,7 +142,8 @@ internal sealed partial class Panel
     {
         if (active) feedback.Stop();
         setup = active;
-        Button("Journal").Visibility = Visible(!active);
+        Button("Preferences").Visibility=Button("Journal").Visibility = Visible(!active);
+        Get<ComboBox>("Locale").Visibility=Visible(active);
         if(active) HideBubble();
         Get<ScrollViewer>("SetupOverlay").Visibility = Visible(active);
         Button("ExitApp").Visibility = Get<Border>("Footer").Visibility =
@@ -242,7 +244,12 @@ internal sealed partial class Panel
 
     void Update(Map state)
     {
+        if(lastState==null && !Get<Expander>("ModelPane").IsExpanded && window.WindowState==WindowState.Normal)
+            window.Height=Math.Min(window.Height,540);
         lastState=state;
+        Get<ComboBox>("Locale").Visibility=Visibility.Collapsed;
+        Get<Expander>("ModelPane").Header=P("模型与服务","Models and services","モデルとサービス");
+        Button("Preferences").Content=settingsOpen?P("返回听写","Back","戻る"):P("设置","Settings","設定");
         if (setup)
         {
             SetSetup(false);
@@ -297,6 +304,7 @@ internal sealed partial class Panel
         if (previous != size) Tab(api);
         if (state.ContainsKey("cloud") && (bool)state["cloud"]) {
             state["cloud"]=false;
+            Get<Expander>("ModelPane").IsExpanded=true;
             Tab(true);
             Get<TextBox>("Endpoint").BringIntoView();
             Get<TextBox>("Endpoint").Focus();
@@ -410,6 +418,25 @@ internal sealed partial class Panel
         ShowComparison(hasSuggestion);
     }
 
+    void ActivityWave(string phase)
+    {
+        var wave=Get<Canvas>("Wave");
+        bool busy=phase=="recognizing" || phase=="editing";
+        for(int j=0;j<wave.Children.Count;j++) {
+            var bar=(Rectangle)wave.Children[j];
+            bar.RenderTransform=Transform.Identity;
+            if(busy && SystemParameters.ClientAreaAnimation) {
+                var transform=new ScaleTransform(1,1,0,bar.Height/2);
+                bar.RenderTransform=transform;
+                transform.BeginAnimation(ScaleTransform.ScaleYProperty,
+                    new System.Windows.Media.Animation.DoubleAnimation(.22,1,TimeSpan.FromMilliseconds(phase=="editing"?520:320)) {
+                        BeginTime=TimeSpan.FromMilliseconds(phase=="editing"?Math.Abs(12-j)*22:j*21),
+                        AutoReverse=true, RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever
+                    });
+            }
+        }
+    }
+
     void Voice(Map data, bool preview)
     {
         string phase = data["phase"] as string;
@@ -421,6 +448,11 @@ internal sealed partial class Panel
             if (!preview) { HideBubble(); listening=true; }
             padTarget = window.IsActive && pad.IsKeyboardFocused && !setup;
             feedback.Recording(padTarget);
+            recordingTarget = null;
+            if (!preview && !window.IsActive && data.ContainsKey("hwnd") && journal.PasteAll) {
+                recordingTarget = new Delivery(data);
+                recordingTarget.StartCheck();
+            }
         }
         if (phase == "cancelled" || phase == "error") feedback.Stop();
         if (!String.IsNullOrWhiteSpace(text))
@@ -448,10 +480,16 @@ internal sealed partial class Panel
                 if (!inserted && phase=="done" && data.ContainsKey("hwnd")) {
                     target = new Delivery(data);
                     if (data.ContainsKey("paste") && (bool)data["paste"]) {
-                        if (!target.Paste(Delivery.Inline(text))) {
+                        bool checkedAtStart = target.SameHandles(recordingTarget);
+                        if (checkedAtStart) target=recordingTarget;
+                        bool fallback=checkedAtStart && journal.PasteAll && !journal.PasteOnly;
+                        if ((recordingTarget!=null && !checkedAtStart) ||
+                            !target.Paste(Delivery.Inline(text),allowTyping:fallback)) {
                             note=L.T("未自动粘贴，请复制结果");
                             phase="error"; target=null;
-                        } else note=L.T("已请求粘贴，请核对");
+                        } else note=target.Typed ?
+                            P("已保留剪贴板，改用逐字输入，请核对","Clipboard preserved. Check the typed text.","クリップボードを保持しました。入力結果を確認してください。") :
+                            L.T("已请求粘贴，请核对");
                     }
                 }
                 Remember(text,original,inserted,phase=="error");
@@ -460,8 +498,10 @@ internal sealed partial class Panel
             if (previewOnly && String.IsNullOrWhiteSpace(note)) note = L.T("多行结果请复制后粘贴。");
             if (hasSuggestion && String.IsNullOrWhiteSpace(note)) note = L.T("已保留原文，请核对 AI 建议。");
         }
-        if (phase == "done" || phase == "error" || phase == "cancelled" || phase == "idle")
+        if (phase == "done" || phase == "error" || phase == "cancelled" || phase == "idle") {
             padTarget = false;
+            recordingTarget = null;
+        }
         if (String.IsNullOrWhiteSpace(note))
         {
             switch (phase)
@@ -478,11 +518,12 @@ internal sealed partial class Panel
         }
         if (!String.IsNullOrWhiteSpace(note)) VoiceStatus(note, phase == "error");
         if (!preview) {
+            ActivityWave(phase);
             if (phase=="done" || phase=="error" || phase=="cancelled") listening=false;
             if (!String.IsNullOrWhiteSpace(text)) {
                 indicator.Show(window,"idle");
                 Bubble();
-            } else indicator.Show(window, phase);
+            } else indicator.Show(window, phase,data.ContainsKey("limit")?Convert.ToInt32(data["limit"]):90);
         }
     }
 
@@ -513,7 +554,7 @@ internal sealed partial class Panel
                 Progress((string)data["text"], Convert.ToInt32(data["progress"]), (bool)data["error"]);
                 break;
             case "state":
-                Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Visible;
+                Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Visible;
                 Get<ScrollViewer>("MainBody").Visibility=Visibility.Visible;
                 Get<Border>("Footer").Visibility=Visibility.Visible;
                 Update(data);
@@ -560,9 +601,21 @@ internal sealed partial class Panel
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var view = (Window)XamlReader.Parse(File.ReadAllText(args[0], Encoding.UTF8));
         var panel = new Panel(view);
+        var iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"LocalVoice.ico"));
+        // The source tree keeps its public resources under assets. Frozen builds
+        // place the same icon next to Window.xaml.
+        if (!File.Exists(iconPath))
+            iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"..","..","assets","LocalVoice.ico"));
+        var icon=new IconBitmapDecoder(new Uri(iconPath),BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+        BitmapFrame brand=icon.Frames[0];
+        foreach(var frame in icon.Frames) if(frame.PixelWidth>brand.PixelWidth)brand=frame;
+        view.Icon=brand;
+        panel.Get<Image>("Brand").Source=brand;
         if (args.Length == 3 && args[1] == "--render")
         {
             panel.Preview(args[2]);
+            var destination=System.IO.Path.GetFullPath(System.IO.Path.Combine(args[2],"LocalVoice.ico"));
+            if(!String.Equals(destination,iconPath,StringComparison.OrdinalIgnoreCase))File.Copy(iconPath,destination,true);
             return 0;
         }
         panel.BeginExtras();
@@ -576,8 +629,6 @@ internal sealed partial class Panel
             ((Grid)view.Content).LayoutTransform = new ScaleTransform(scale, scale);
             view.Width = work.Width;
         }
-        string icon = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]), "LocalVoice.ico");
-        if (File.Exists(icon)) view.Icon = BitmapFrame.Create(new Uri(icon));
         view.Loaded += delegate {
             new Thread(panel.Read) { IsBackground = true }.Start();
             panel.Send(new { op = "ready" });
@@ -720,20 +771,6 @@ internal sealed partial class Panel
         File.WriteAllBytes(System.IO.Path.Combine(directory, "recording.png"),
             Png(sample, (int)Math.Ceiling(sample.ActualWidth), (int)Math.Ceiling(sample.ActualHeight)));
         if (fixture.ContainsKey("speech")) PreviewExtras(directory, fixture);
-        // Reuse the vector mark for the taskbar and shortcut.
-        var visual = new DrawingVisual();
-        using (DrawingContext dc = visual.RenderOpen())
-        {
-            dc.DrawRectangle(new VisualBrush(Get<Border>("Brand")), null, new Rect(0, 0, 128, 128));
-        }
-        byte[] bytes = Png(visual, 128, 128);
-        using (var writer = new BinaryWriter(File.Create(System.IO.Path.Combine(directory, "LocalVoice.ico"))))
-        {
-            writer.Write(new byte[] { 0,0,1,0,1,0,128,128,0,0,1,0,32,0 });
-            writer.Write(bytes.Length);
-            writer.Write(22);
-            writer.Write(bytes);
-        }
     }
 
     void CheckFeedback()

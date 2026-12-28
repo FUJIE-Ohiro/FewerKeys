@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 // A separate non-activating surface so recording never moves focus away
@@ -23,10 +24,13 @@ internal sealed class VoiceIndicator
     };
     readonly DispatcherTimer timer = new DispatcherTimer();
     readonly DispatcherTimer meterTimer = new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
-    readonly Canvas meter = new Canvas{Width=128,Height=26};
+    readonly Canvas meter = new Canvas{Width=179,Height=26};
     readonly Rectangle[] bars = new Rectangle[21];
     readonly double[] levels = new double[11];
     readonly System.Diagnostics.Stopwatch received = new System.Diagnostics.Stopwatch();
+    readonly TextBlock clock = new TextBlock { FontSize=14, FontWeight=FontWeights.SemiBold, FontFamily=new FontFamily("Consolas") };
+    readonly System.Diagnostics.Stopwatch elapsed = new System.Diagnostics.Stopwatch();
+    int duration, previous=-1;
     bool recording;
     readonly Border content;
     Window toast;
@@ -43,9 +47,47 @@ internal sealed class VoiceIndicator
             var bar=new Rectangle {RadiusX=2,RadiusY=2,Width=4,Height=3,Fill=mint};
             bars[i]=bar; Canvas.SetLeft(bar,2+i*6); meter.Children.Add(bar);
         }
+        Canvas.SetLeft(clock,135);Canvas.SetTop(clock,5);meter.Children.Add(clock);
         meterTimer.Tick+=delegate{
+            Countdown(duration-(int)elapsed.Elapsed.TotalSeconds);
             if(!received.IsRunning || received.ElapsedMilliseconds>140) PushLevel(0);
         };
+    }
+
+    internal void Countdown(int seconds)
+    {
+        int left=Math.Max(0,seconds);
+        if(left==previous)return;
+        previous=left;
+        clock.Text=String.Format("{0:00}:{1:00}",left/60,left%60);
+        clock.Foreground=left<=5?Brushes.Salmon:left<=15?Brushes.Gold:Brushes.Aquamarine;
+        if(left<=15)content.Background=new SolidColorBrush(Color.FromRgb(108,49,31));
+    }
+
+    void StopMotion()
+    {
+        elapsed.Reset();
+        symbol.BeginAnimation(UIElement.OpacityProperty,null);
+        symbol.RenderTransform=Transform.Identity;
+        content.Background=new SolidColorBrush(Color.FromRgb(20,46,40));
+    }
+    void Animate(string phase)
+    {
+        if(!SystemParameters.ClientAreaAnimation)return;
+        if(phase=="recognizing") {
+            var rotation=new RotateTransform(0,14,12);
+            symbol.RenderTransform=rotation;
+            rotation.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(950)){
+                RepeatBehavior=RepeatBehavior.Forever});
+        } else if(phase=="editing") {
+            var pulse=new ScaleTransform(1,1,14,12);
+            symbol.RenderTransform=pulse;
+            var beat=new DoubleAnimation(.66,1.10,TimeSpan.FromMilliseconds(520)){
+                AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase()};
+            pulse.BeginAnimation(ScaleTransform.ScaleXProperty,beat);
+            pulse.BeginAnimation(ScaleTransform.ScaleYProperty,beat);
+            var opacity=beat.Clone();opacity.To=1;symbol.BeginAnimation(UIElement.OpacityProperty,opacity);
+        }
     }
 
     internal void Level(int value)
@@ -86,11 +128,13 @@ internal sealed class VoiceIndicator
         return window;
     }
 
-    internal Border Layout(string phase)
+    internal Border Layout(string phase,int limit=90)
     {
+        StopMotion();
         recording=phase=="recording";
         content.Child=recording?(UIElement)meter:symbol;
         if(recording) {
+            duration=limit;previous=-1;elapsed.Restart();Countdown(duration);
             received.Reset();
             Array.Clear(levels,0,levels.Length);
             PushLevel(0);
@@ -99,19 +143,21 @@ internal sealed class VoiceIndicator
         symbol.Data=Geometry.Parse(
             phase=="error"?"M14 3 L25 21 H3 Z M14 10 V14 M14 17 V17.2":
             phase=="cancelled"?"M7 5 L21 19 M21 5 L7 19":
+            phase=="recognizing"?"M14 3 A9 9 0 1 1 5 12":
             phase=="editing"?"M14 3 Q14 12 4 12 Q14 12 14 21 Q14 12 24 12 Q14 12 14 3 Z":
             "M5 12 H6 M13 12 H14 M21 12 H22");
+        Animate(phase);
         content.Measure(new Size(Double.PositiveInfinity, Double.PositiveInfinity));
         content.Arrange(new Rect(content.DesiredSize));
         return content;
     }
 
-    internal void Show(Window main, string phase)
+    internal void Show(Window main, string phase,int limit=90)
     {
         timer.Stop();meterTimer.Stop();
         if (phase == "idle") { Hide(); return; }
         if (toast == null) toast = CreateWindow();
-        Layout(phase);
+        Layout(phase,limit);
         if(recording)meterTimer.Start();
         var bounds = System.Windows.Forms.Screen.FromHandle(GetForegroundWindow()).WorkingArea;
         var src = PresentationSource.FromVisual(main);
@@ -129,13 +175,13 @@ internal sealed class VoiceIndicator
 
     void Hide()
     {
-        timer.Stop();meterTimer.Stop();recording=false;received.Reset();
+        timer.Stop();meterTimer.Stop();recording=false;received.Reset();StopMotion();
         if (toast != null) toast.Hide();
     }
 
     internal void Close()
     {
-        timer.Stop();meterTimer.Stop();recording=false;received.Reset();
+        timer.Stop();meterTimer.Stop();recording=false;received.Reset();StopMotion();
         if (toast != null) toast.Close();
     }
 }

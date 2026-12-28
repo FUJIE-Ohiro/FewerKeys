@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'dist/LocalVoiceNative'
-NAME = 'LocalVoice-Beta-P4-Basic-Windows-x64'
+NAME = 'LocalVoice-Beta-P5-Basic-Windows-x64'
 NOTICE = ('expat.txt', 'libmpdec.txt', 'zlib.txt')
 WINDOWS_RUNTIME = ('api-ms-win-', 'ucrtbase', 'vcruntime', 'msvcp', 'concrt')
 ALLOWED = {'.dll', '.exe', '.pyd', '.zip', '.txt', '.md', '.xaml', '.ico'}
@@ -42,9 +42,12 @@ def main():
     files = dict(app_files())
     for required in ('LocalVoiceNative.exe', '_internal/LICENSE', '_internal/THIRD_PARTY.md',
                      '_internal/desktop/LocalVoice.Desktop.exe', '_internal/desktop/Window.xaml',
+                     '_internal/desktop/LocalVoice.ico',
                      '_internal/assets/basic.txt', '_internal/python-license/LICENSE.txt'):
         if required not in files:
             raise RuntimeError(f'Missing {required}')
+    if files['_internal/desktop/LocalVoice.ico'].read_bytes() != (ROOT / 'assets/LocalVoice.ico').read_bytes():
+        raise RuntimeError('Wrong desktop icon in public package')
     # Keep both source and packaged editing paths on the same public instructions.
     basic = (ROOT / 'assets/basic.txt').read_bytes()
     if files['_internal/assets/basic.txt'].read_bytes() != basic or not basic.strip():

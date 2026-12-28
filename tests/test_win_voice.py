@@ -320,6 +320,55 @@ class WindowsAudioTests(unittest.TestCase):
                     self.io.insert('保护原窗口')
                 self.ui.SendInput.assert_not_called()
 
+    def test_short_focus_gap_recovers_only_the_same_original_control(self):
+        self.io.paste_all = True
+        self.io.begin()
+        self.ui.focus = None
+        def recover(_):
+            self.ui.focus = 8
+        with patch.object(voice.time, 'sleep', side_effect=recover) as nap:
+            self.io.finish()
+            self.ui.focus = None
+            self.assertEqual(self.io.insert('保持原焦点'), 'paste')
+            self.assertEqual(nap.call_count, 2)
+        self.ui.SendInput.assert_not_called()
+
+    def test_no_retry_for_unknown_start_or_a_different_target(self):
+        for stage in ('start', 'switch', 'control', 'lost', 'reuse'):
+            with self.subTest(stage=stage), patch.object(voice.time, 'sleep') as nap:
+                self.ui.active, self.ui.focus = 7, None if stage == 'start' else 8
+                self.io.begin()
+                self.ui.active = 9 if stage == 'switch' else 7
+                self.ui.focus = {'switch': None, 'control': 99, 'lost': None}.get(stage, 8)
+                with patch.object(self.ui, 'GetWindowThreadProcessId',
+                                  wraps=self.ui.GetWindowThreadProcessId) as owner:
+                    if stage == 'reuse':
+                        owner.return_value = 0
+                    self.io.finish()
+                self.ui.active, self.ui.focus = 7, 8
+                with self.assertRaises(RuntimeError):
+                    self.io.insert('不可转移到新位置')
+                self.assertEqual(nap.call_count, 3 if stage == 'lost' else 0)
+                self.ui.SendInput.assert_not_called()
+
+    def test_different_control_during_retry_is_a_permanent_veto(self):
+        self.io.begin()
+        self.ui.focus = None
+        with patch.object(voice.time, 'sleep', side_effect=lambda _: setattr(self.ui, 'focus', 9)):
+            self.io.finish()
+        self.ui.focus = 8
+        with self.assertRaises(RuntimeError):
+            self.io.insert('不要重试')
+        self.ui.SendInput.assert_not_called()
+
+    def test_held_modifier_does_not_receive_typed_events(self):
+        self.io.begin()
+        self.io.finish()
+        self.ui.held.add(voice._RIGHT_CTRL)
+        with self.assertRaises(RuntimeError):
+            self.io.insert('安静退出')
+        self.ui.SendInput.assert_not_called()
+
     def test_bulk_delivery_across_apps_is_single_use(self):
         self.io.paste_all = True
         self.io.begin()

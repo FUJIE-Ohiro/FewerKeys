@@ -109,7 +109,9 @@ class Dictation:
         label = '右 Ctrl 原文' if key == 'raw' else {
             'api': '右 Alt API 整理', 'raw': '右 Alt 原文'
         }.get(editor.size, '右 Alt 本地整理')
-        if not self.notify('recording', label + '  ·  再按结束，Esc 取消'):
+        target = getattr(self.io, 'target', None)
+        anchor = dict(hwnd=target[0], focus=target[1]) if isinstance(target, tuple) else {}
+        if not self.notify('recording', label + '  ·  再按结束，Esc 取消', limit=LIMIT, **anchor):
             self.recording = None
             self.io.cancel()
             return

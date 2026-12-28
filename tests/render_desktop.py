@@ -28,9 +28,11 @@ def main():
                    input=json.dumps(state).encode('utf-8') + b'\n', check=True, timeout=20)
     for name in ('local.png', 'api.png', 'downloads.png', 'compact.png', 'result.png',
                  'comparison.png', 'suggestion.png', 'list.png', 'inline.png', 'paragraphs.png',
-                 'cleared.png', 'feedback.png'):
+                 'cleared.png', 'feedback.png', 'countdown.png',
+                 'settings-zh.png', 'settings-en.png', 'settings-ja.png'):
         path = output / name
-        if path.stat().st_size < 10000:
+        minimum = 500 if name == 'countdown.png' else 10000
+        if path.stat().st_size < minimum:
             raise ValueError('Empty preview')
         print(path)
 

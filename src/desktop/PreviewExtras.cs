@@ -7,9 +7,39 @@ using Map = System.Collections.Generic.Dictionary<string,object>;
 
 internal sealed partial class Panel
 {
+    static void CheckDelivery()
+    {
+        if(!Delivery.PlainClipboard(new[]{"UnicodeText","Text","Locale"}))
+            throw new InvalidOperationException("Plain clipboard");
+        foreach(string format in new[]{"HTML Format","Rich Text Format","FileDrop","Bitmap","unknown"})
+            if(Delivery.PlainClipboard(new[]{"UnicodeText",format}))throw new InvalidOperationException("Rich clipboard");
+        if(!Delivery.SameField(new[]{42,8},new[]{42,8}) || Delivery.SameField(new[]{42,8},new[]{42,9}) ||
+           Delivery.SameField(null,null) || Delivery.SameField(new int[0],new int[0]))
+            throw new InvalidOperationException("Field guard");
+        int sends=0;
+        const string value="你好🎤";
+        Func<uint,Delivery.Input[],int,uint> test=delegate(uint n,Delivery.Input[] keys,int size) {
+            sends++;
+            if(n!=value.Length*2 || size!=40)throw new InvalidOperationException("Keyboard shape");
+            for(int i=0;i<n;i++)
+                if(keys[i].type!=1 || keys[i].code!=0 || keys[i].scan!=value[i/2] || keys[i].flags!=(4+2*(i%2)))
+                    throw new InvalidOperationException("Unicode event");
+            return sends==1 ? n : 1u;
+        };
+        foreach(string bad in new[]{null,"","abc\n","x\t","test\r","\u2028","\u2029",new string('a',4097)})
+            if(Delivery.TryTypeOnce(bad,true,null,()=>true,test))throw new InvalidOperationException("Unsafe characters");
+        if(Delivery.TryTypeOnce(value,false,null,()=>true,test) ||
+           Delivery.TryTypeOnce(value,true,"previous",()=>true,test) ||
+           Delivery.TryTypeOnce(value,true,null,()=>false,test) || sends!=0 ||
+           !Delivery.TryTypeOnce(value,true,null,()=>true,test) ||
+           Delivery.TryTypeOnce(value,true,null,()=>true,test) || sends!=2)
+            throw new InvalidOperationException("Fallback must be guarded and single-use");
+    }
+
     // Exercised by package-check without touching a real profile, hotkeys, or clipboard.
     void PreviewExtras(string directory, Map fixture)
     {
+        CheckDelivery();
         string rootDir=System.IO.Path.Combine(directory,"profile-"+Guid.NewGuid().ToString("N"));
         string file=System.IO.Path.Combine(rootDir,"recent.dpapi");
         journal=new Journal(rootDir);
@@ -31,7 +61,10 @@ internal sealed partial class Panel
             if(File.Exists(file) || journal.Items.Count!=0)throw new InvalidOperationException("Off");
             journal.Hours=24;
             journal.Add(new Entry{At=now.Ticks,Raw="Please buy milk, sorry, just watermelon.",Text="Please buy just watermelon.",Pending=true});
-            if(!journal.PasteAll)throw new InvalidOperationException("Paste default");
+            if(!journal.PasteAll || journal.PasteOnly)throw new InvalidOperationException("Paste default");
+            journal.PasteOnly=true;journal.Preferences();
+            if(!new Journal(rootDir).PasteOnly)throw new InvalidOperationException("Strict paste preference");
+            journal.PasteOnly=false;
             journal.PasteAll=false;journal.Preferences();
             if(new Journal(rootDir).PasteAll)throw new InvalidOperationException("Paste preference");
             var fixtureItem=new Entry{Text="private result",Raw="private speech"};
@@ -65,7 +98,15 @@ internal sealed partial class Panel
                 Png(meter,(int)meter.ActualWidth,(int)meter.ActualHeight));
             for(int i=0;i<24;i++)indicator.Level(0);
             if(peakBar.Height>3.1)throw new InvalidOperationException("Meter decay");
-            indicator.Layout("idle");
+            indicator.Countdown(5);meter.UpdateLayout();
+            if(((TextBlock)((Canvas)meter.Child).Children[21]).Text!="00:05")throw new InvalidOperationException("Countdown");
+            File.WriteAllBytes(System.IO.Path.Combine(directory,"countdown.png"),Png(meter,(int)meter.ActualWidth,(int)meter.ActualHeight));
+            foreach(string phase in new[]{"recognizing","editing","idle"}) {
+                ActivityWave(phase);
+                var shape=(System.Windows.Shapes.Path)indicator.Layout(phase).Child;
+                if(SystemParameters.ClientAreaAnimation && (phase!="idle")!=shape.RenderTransform.HasAnimatedProperties)
+                    throw new InvalidOperationException("Processing motion");
+            }
             var root=(Grid)window.Content;
             var dims=new Size(window.Width,window.Height);
             Action<string> save=delegate(string name) {
@@ -89,7 +130,10 @@ internal sealed partial class Panel
                 Update(fixture);
                 if(id=="en" && Label("EditKey").Text!="Right Alt") throw new InvalidOperationException("Language");
                 VoiceStatus("",false);
+                Get<Expander>("ModelPane").IsExpanded=false;
                 Tab(false);save("main-"+id);
+                SettingsPage();save("settings-"+id);ClosePage();
+                Get<Expander>("ModelPane").IsExpanded=true;
                 Tab(true);save("api-"+id);
                 History();save("history-"+id);ClosePage();
                 Welcome(data);

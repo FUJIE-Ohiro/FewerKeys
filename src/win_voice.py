@@ -9,6 +9,7 @@ from ctypes import wintypes as w
 import re
 import math
 import sys
+import time
 import threading
 
 
@@ -327,15 +328,30 @@ class _Capture:
             self.close()
 
 
-def _target(ui):
-    # Compare both the top-level window and focused native control. Some apps
-    # share one HWND across several fields, so this cannot detect all in-app moves.
-    gui = _Gui(c.sizeof(_Gui))
-    if (not ui.GetGUIThreadInfo(0, c.byref(gui)) or not gui.focus or not gui.active
-            or gui.flags & 0x1e or gui.active != ui.GetForegroundWindow()):
-        return None
+def _target(ui, expected=None):
+    # At start never guess a missing target. A known control can momentarily
+    # have no focus during key-up. Retry *only* that case in the same window.
+    for attempt in range(4):
+        gui = _Gui(c.sizeof(_Gui))
+        if (not ui.GetGUIThreadInfo(0, c.byref(gui)) or not gui.active or
+                gui.flags & 0x1e or gui.active != ui.GetForegroundWindow()):
+            return None
+        if expected and gui.active != expected[0]:
+            return None
+        if gui.focus:
+            break
+        if not expected or attempt == 3:
+            return None
+        time.sleep(.015)
     name = c.create_unicode_buffer(256)
+    identity = [gui.active, gui.focus]
     for hwnd in (gui.active, gui.focus):
+        # Windows can reuse HWNDs. Reject a different owning process/thread.
+        owner = w.DWORD()
+        thread = ui.GetWindowThreadProcessId(hwnd, c.byref(owner))
+        if not thread or not owner.value:
+            return None
+        identity.extend((thread, owner.value))
         if not ui.GetClassNameW(hwnd, name, len(name)):
             return None
         cls = name.value.lower()
@@ -343,7 +359,7 @@ def _target(ui):
             return None
         if cls.startswith(('edit', 'richedit')) and ui.GetWindowLongW(hwnd, -16) & 0x20:
             return None  # ES_PASSWORD
-    return gui.active, gui.focus
+    return tuple(identity)
 
 
 def _events(text):
@@ -398,7 +414,7 @@ class VoiceIO:
                 raise RuntimeError('没有正在进行的录音。')
             try:
                 audio = self.capture.finish()
-                if self.target != _target(self.ui):
+                if self.target and self.target != _target(self.ui, self.target):
                     self.target = None
                 return audio
             except Exception:
@@ -442,11 +458,11 @@ class VoiceIO:
         with self.lock:
             target, self.target = self.target, None
             events = _events(text)
-            if self.capture or not target or target != _target(self.ui):
+            if self.capture or not target or target != _target(self.ui, target):
                 raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
             if self.paste_all:
                 return 'paste'  # the STA panel revalidates focus before a single paste
-            if target != _target(self.ui):
+            if any(self.ui.GetAsyncKeyState(k) & 0x8000 for k in _MODIFIERS) or target != _target(self.ui):
                 raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
             if self.ui.SendInput(len(events), events, c.sizeof(_Input)) != len(events):
                 raise RuntimeError('未能完整输入，请检查目标窗口及权限。')

@@ -19,6 +19,7 @@ internal sealed class Journal
     public int Hours = 24;
     public string Language = "zh";
     public bool PasteAll = true;
+    public bool PasteOnly;
     public bool Failed;
     readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
     readonly string file, settings;
@@ -36,6 +37,7 @@ internal sealed class Journal
                 int n = Convert.ToInt32(prefs["hours"]);
                 if (Options.Contains(n)) Hours = n;
                 PasteAll = !prefs.ContainsKey("pasteAllApps") || (bool)prefs["pasteAllApps"];
+                PasteOnly = PasteAll && prefs.ContainsKey("pasteOnly") && (bool)prefs["pasteOnly"];
             }
             if (File.Exists(file)) {
                 if (Hours == 0 || Hours == -1) { File.Delete(file); return; }
@@ -59,7 +61,7 @@ internal sealed class Journal
     {
         try {
             Write(settings,Encoding.UTF8.GetBytes(serializer.Serialize(new {
-                language = Language, hours = Hours, pasteAllApps = PasteAll })));
+                language = Language, hours = Hours, pasteAllApps = PasteAll, pasteOnly = PasteOnly })));
         } catch { Failed = true; }
     }
     public bool Expired(Entry item, DateTime now)

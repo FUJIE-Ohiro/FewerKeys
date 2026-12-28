@@ -50,19 +50,57 @@ internal sealed partial class Panel
     }
     void ClosePage()
     {
-        historyOpen=false;welcoming=false;
+        settingsOpen=false;historyOpen=false;welcoming=false;
+        Button("Preferences").Content=P("设置","Settings","設定");
         Get<ScrollViewer>("Workspace").Visibility=Visibility.Collapsed;
         Get<StackPanel>("WorkspaceBody").Children.Clear();
         Button("Journal").Content=P("历史记录","History","履歴");
     }
-    void History()
+    void SettingsPage()
     {
         if(welcoming || setup || journal==null || lastState==null)return;
-        historyOpen=true;
+        ClosePage();settingsOpen=true;
         var stack=Page();
-        Button("Journal").Content=P("返回听写","Back","戻る");
-        Line(stack,P("听写历史","History","入力履歴"),24);
-        Line(stack,P("最多 20 条 · 只在本机加密保存文字 · 不存录音","Last 20 · encrypted locally · no audio saved","最新20件 · 端末内でテキストを暗号化 · 録音は保存しません"));
+        Button("Preferences").Content=P("返回听写","Back","戻る");
+        Line(stack,P("设置","Settings","設定"),24);
+        var row=new WrapPanel{Margin=new Thickness(0,9,0,9)};stack.Children.Add(row);
+        Line(row,P("界面语言   ","Language   ","表示言語   ")).VerticalAlignment=VerticalAlignment.Center;
+        var source=Get<ComboBox>("Locale");
+        var language=new ComboBox{ItemsSource=source.ItemsSource,SelectedIndex=source.SelectedIndex,
+            Width=140,Height=32,VerticalContentAlignment=VerticalAlignment.Center};
+        row.Children.Add(language);
+        language.SelectionChanged+=delegate { if(language.SelectedIndex>=0)source.SelectedIndex=language.SelectedIndex; };
+        Line(stack,P("听写快捷键","Dictation shortcuts","音声入力キー"),19);
+        Line(stack,Label("EditKey").Text+"  "+Label("EditLabel").Text+"      "+Label("RawKey").Text+
+            P("  原文输入      Esc  取消录音","  Original      Esc  Cancel","  原文入力      Esc  キャンセル"));
+        Line(stack,P("按一下开始，再按同一个键结束。倒计时变红后请收尾，到时自动识别。",
+            "Tap once to start and again to stop. Finish when the timer turns red. Transcription starts automatically at zero.",
+            "同じキーで開始・終了。残り時間が赤くなったら話をまとめてください。終了時に自動認識します。"),13);
+        var modes=new WrapPanel{Margin=new Thickness(0,13,0,3)};
+        stack.Children.Add(modes);
+        Line(modes,P("输入方式","Input method","入力方法")).FontWeight=FontWeights.SemiBold;
+        var paste=new RadioButton{Content=P("优先粘贴","Prefer paste","貼り付け優先"),
+            GroupName="inputMethod",IsChecked=journal.PasteAll && !journal.PasteOnly,Margin=new Thickness(18,5,0,0)};
+        var strict=new RadioButton{Content=P("仅整段粘贴","Paste only","一括貼り付けのみ"),
+            GroupName="inputMethod",IsChecked=journal.PasteOnly,Margin=paste.Margin};
+        var type=new RadioButton{Content=P("逐字输入","Type character by character","一文字ずつ入力"),
+            GroupName="inputMethod",IsChecked=!journal.PasteAll,Margin=paste.Margin};
+        modes.Children.Add(paste);modes.Children.Add(strict);modes.Children.Add(type);
+        RoutedEventHandler change=delegate(object sender,RoutedEventArgs args) {
+            journal.PasteAll=sender!=type;
+            journal.PasteOnly=sender==strict;
+            journal.Preferences();
+            Send(new {op="delivery",paste=journal.PasteAll});
+        };
+        paste.Checked+=change;strict.Checked+=change;type.Checked+=change;
+        Line(stack,P("漏字、重复或标点异常时，试试整段粘贴。无法粘贴或没有文字出现时，换成逐字输入。",
+            "Missing or repeated text? Try pasting as a block. If paste is blocked or nothing appears, switch to typing.",
+            "文字の抜けや重複、句読点の乱れには一括貼り付けを。貼り付けできない場合は一文字ずつ入力してください。"),13);
+        Line(stack,P("粘贴会临时使用剪贴板。选“优先粘贴”时，遇到图片、文件或富文本会保留剪贴板，核对输入框后尝试逐字输入。",
+            "Paste uses the clipboard briefly. Prefer paste keeps images, files and rich text intact and tries typing in the original verified field.",
+            "貼り付け時はクリップボードを一時使用します。貼り付け優先では画像・ファイル・書式付き文字を保持し、元の入力欄を確認できた場合に文字入力を試みます。"),13);
+        Line(stack,P("历史与隐私","History and privacy","履歴とプライバシー"),19).Margin=new Thickness(0,16,0,6);
+        Line(stack,P("最多 20 条 · 只在本机加密保存文字 · 不存录音","Last 20 · encrypted locally · no audio saved","最新20件 · 端末内でテキストを暗号化 · 録音は保存しません"),13);
         var options=new WrapPanel();stack.Children.Add(options);
         Line(options,P("自动清除  ","Delete after  ","自動削除  ")).VerticalAlignment=VerticalAlignment.Center;
         var list=new ComboBox{ItemsSource=new[]{P("不记录","Off","保存しない"),P("退出时","On exit","終了時"),
@@ -74,35 +112,30 @@ internal sealed partial class Panel
             if(list.SelectedIndex<0)return;
             int next=Journal.Options[list.SelectedIndex];
             if((next==0 || next==-1 || next>0) && journal.Items.Any(i=>next<=0 || i.At<=DateTime.UtcNow.AddHours(-next).Ticks)
-                && !Ask(P("将清除超过期限的本地记录，继续吗？","Remove history outside the new limit?","期限外の履歴を削除しますか？"))) {History();return;}
+                && !Ask(P("将清除超过期限的本地记录，继续吗？","Remove history outside the new limit?","期限外の履歴を削除しますか？"))) {SettingsPage();return;}
             journal.Hours=next;journal.Preferences();journal.Save();
             if(next==0) {ticket=null;editing=null;ForgetCurrent();}
-            Expire();History();
+            Expire();SettingsPage();
         };
+        var more=new WrapPanel{Margin=new Thickness(0,16,0,0)};stack.Children.Add(more);
+        ActionButton(more,P("模型与服务","Models and services","モデルとサービス"),delegate{
+            ClosePage();var pane=Get<Expander>("ModelPane");pane.IsExpanded=true;pane.BringIntoView();
+        });
+    }
+    void History()
+    {
+        if(welcoming || setup || journal==null || lastState==null)return;
+        ClosePage();historyOpen=true;
+        var stack=Page();
+        Button("Journal").Content=P("返回听写","Back","戻る");
+        Line(stack,P("听写历史","History","入力履歴"),24);
+        Line(stack,P("最多 20 条 · 只在本机加密保存文字 · 不存录音","Last 20 · encrypted locally · no audio saved","最新20件 · 端末内でテキストを暗号化 · 録音は保存しません"));
+        var options=new WrapPanel();stack.Children.Add(options);
+        ActionButton(options,P("保留期限","Retention","保存期間"),SettingsPage);
         ActionButton(options,P("清空历史","Clear history","すべて削除"),delegate{
             if(!Ask(P("删除全部本地听写记录？试写框文字保留。","Delete all history? The pad stays intact.","全履歴を削除しますか？入力欄は残ります。")))return;
             ticket=null;editing=null;ForgetCurrent();journal.Items.Clear();journal.Save();History();
         });
-        var modes=new WrapPanel{Margin=new Thickness(0,13,0,3)};
-        stack.Children.Add(modes);
-        Line(modes,P("输入方式","Input method","入力方法")).FontWeight=FontWeights.SemiBold;
-        var paste=new RadioButton{Content=P("整段粘贴","Paste as a block","一括貼り付け"),
-            GroupName="inputMethod",IsChecked=journal.PasteAll,Margin=new Thickness(18,5,0,0)};
-        var type=new RadioButton{Content=P("逐字输入","Type character by character","一文字ずつ入力"),
-            GroupName="inputMethod",IsChecked=!journal.PasteAll,Margin=paste.Margin};
-        modes.Children.Add(paste);modes.Children.Add(type);
-        RoutedEventHandler change=delegate(object sender,RoutedEventArgs args) {
-            journal.PasteAll=sender==paste;
-            journal.Preferences();
-            Send(new {op="delivery",paste=journal.PasteAll});
-        };
-        paste.Checked+=change;type.Checked+=change;
-        Line(stack,P("漏字、重复或标点异常时，试试整段粘贴。无法粘贴或没有文字出现时，换成逐字输入。",
-            "Missing or repeated text? Try pasting as a block. If paste is blocked or nothing appears, switch to typing.",
-            "文字の抜けや重複、句読点の乱れには一括貼り付けを。貼り付けできない場合は一文字ずつ入力してください。"),13);
-        Line(stack,P("适用于微信等外部应用。整段粘贴会临时使用剪贴板。",
-            "Applies to external apps including WeChat. Block paste briefly uses your clipboard.",
-            "WeChat などの外部アプリに適用。一括貼り付けはクリップボードを一時的に使用します。"),13);
         Line(stack,P("点击浮窗的回箭头恢复原文。位置无法核对时，点击文档图标复制原文。",
             "Click Undo in the toolbar to restore. If unavailable, use the document icon to copy the original.",
             "ツールバーの戻る矢印で原文を復元。復元できない場合は書類アイコンで原文をコピーできます。"),13);
@@ -131,7 +164,7 @@ internal sealed partial class Panel
     void Welcome(Map data)
     {
         welcomeData=data;welcoming=true;
-        Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
+        Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
         Get<ComboBox>("Locale").Visibility=Visibility.Collapsed;
         var stack=Page();
         Line(stack,"LocalVoice",32).Margin=new Thickness(0,60,0,18);

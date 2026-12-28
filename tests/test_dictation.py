@@ -134,6 +134,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(json.loads(self.history.path.read_text()), {'speech': 0, 'editor': 0})
         self.assertFalse(self.frames[-1]['insert'])
 
+    def test_original_window_and_control_sent_only_to_local_panel(self):
+        self.audio.target = (7, 8, 11, 22, 11, 22)
+        self.audio.insert.return_value = 'paste'
+        self.press('raw')
+        self.press('raw')
+        for frame in (self.frames[0], self.frames[-1]):
+            self.assertEqual((frame['hwnd'], frame['focus']), (7, 8))
+        self.assertTrue(self.frames[-1]['paste'])
+        self.assertNotIn('text', self.frames[0])
+        self.editor.propose.assert_not_called()
+
     def test_unchanged_text_and_protection_have_distinct_notes(self):
         for raw, note in [('今天休息。', 'AI 未改动原文'), ('请逐字照抄。', 'AI 未改动原文'),
                           ('甲' * 1201, '内容过长'), ('正文\x00内容', '格式受限')]:
@@ -288,6 +299,7 @@ class PipelineTests(unittest.TestCase):
     def test_timeout_and_panel_input(self):
         self.audio.target_is_panel.return_value = True
         self.press('edit')
+        self.assertEqual(self.frames[-1]['limit'], 90)
         end = self.app.recording.until
         self.app.tick(end - 1)
         self.audio.finish.assert_not_called()

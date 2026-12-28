@@ -18,7 +18,7 @@ internal sealed partial class Panel
     Window bubble;
     readonly DispatcherTimer fade=new DispatcherTimer(), expiry=new DispatcherTimer();
     Map lastState, welcomeData;
-    bool welcoming, listening, historyOpen, choosing, replaceRetry;
+    bool settingsOpen, welcoming, listening, historyOpen, choosing, replaceRetry;
     string setupMessage;
     bool setupError;
     int setupPercent;
@@ -33,6 +33,7 @@ internal sealed partial class Panel
 
     void BindExtras()
     {
+        Button("Preferences").Click+=delegate { if(settingsOpen) ClosePage(); else SettingsPage(); };
         Button("Journal").Click+=delegate { if(historyOpen) ClosePage(); else History(); };
         Button("Redo").Click+=delegate { Rewrite(current); };
         Button("Maximize").Click+=delegate { ToggleMax(); };
@@ -51,7 +52,8 @@ internal sealed partial class Panel
     void BeginExtras()
     {
         journal=new Journal(System.IO.Path.Combine(Environment.GetEnvironmentVariable("LOCALVOICE_HOME") ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LocalVoice"),"data"));
-        Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
+        Get<Expander>("ModelPane").IsExpanded=false;
+        Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
         ChangeLanguage(journal.Language);
         Get<ScrollViewer>("MainBody").Visibility=Get<Border>("Footer").Visibility=Visibility.Collapsed;
         window.SourceInitialized+=delegate {
@@ -78,7 +80,7 @@ internal sealed partial class Panel
         L.Language=id; L.Refresh();
         if(lastState!=null) VoiceStatus("",false);
         feedback.Stop();
-        window.Title=P("LocalVoice 独立版 B","LocalVoice Beta","LocalVoice ベータ");
+        window.Title="LocalVoice";
         if(tray!=null) TrayMenu();
         if(welcoming) { Plans(welcomeData);return; }
         if(setup) { Progress(setupMessage,setupPercent,setupError);return; }
@@ -86,7 +88,7 @@ internal sealed partial class Panel
             bool api=Get<StackPanel>("ApiPanel").Visibility==Visibility.Visible;
             Update(lastState); if(api) Tab(true);
             if(lastText!=null) ShowResult(lastText,hasSuggestion?null:otherText,hasSuggestion?otherText:null,false,needsPreview);
-            if(historyOpen) History();
+            if(settingsOpen) SettingsPage(); else if(historyOpen) History();
         }
     }
     void TrayMenu()
@@ -94,6 +96,7 @@ internal sealed partial class Panel
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add(P("打开 LocalVoice","Open LocalVoice","LocalVoice を開く"),null,delegate{Open();});
         menu.Items.Add(P("历史记录","History","履歴"),null,delegate{Open(); History();});
+        menu.Items.Add(P("设置","Settings","設定"),null,delegate{Open(); SettingsPage();});
         menu.Items.Add(P("退出","Quit","終了"),null,delegate{ExitNow();});
         var previous=tray.ContextMenuStrip;
         tray.ContextMenuStrip=menu;
@@ -164,7 +167,7 @@ internal sealed partial class Panel
     {
         if(item==null || editing!=null || listening || setup || welcoming || lastState==null)return;
         if(size=="raw") {
-            Open();ClosePage();
+            Open();ClosePage();Get<Expander>("ModelPane").IsExpanded=true;
             VoiceStatus(P("请先选择文字模型或启用 API","Choose an editor or enable API first.","先にモデルか API を選択してください"),true);
             return;
         }
@@ -173,11 +176,11 @@ internal sealed partial class Panel
         editing=item;ticket=Guid.NewGuid().ToString("N");
         Send(new {op="rewrite",source=item.Raw,ticket=ticket,grant=lastState["grant"]});
         HideBubble();
-        indicator.Show(window,"editing");
+        ActivityWave("editing");indicator.Show(window,"editing");
     }
     void Rewritten(Map data)
     {
-        indicator.Show(window,"idle");
+        ActivityWave("idle");indicator.Show(window,"idle");
         if(editing==null || (string)data["ticket"]!=ticket)return;
         var item=editing;editing=null;ticket=null;
         string reason=(string)data["reason"];

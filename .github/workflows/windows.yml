@@ -3,7 +3,7 @@ name: Windows x64
 on:
   push:
     branches: [main]
-    tags: [p4-basic]
+    tags: [p5-basic]
   pull_request:
     branches: [main]
 
@@ -35,17 +35,17 @@ jobs:
       - name: Verify ZIP and generate SHA-256
         run: python -X utf8 scripts/package_beta.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.ref == 'refs/tags/p4-basic'
+        if: github.ref == 'refs/tags/p5-basic'
         with:
-          name: windows-p4-basic
+          name: windows-p5-basic
           path: |
-            dist/release/LocalVoice-Beta-P4-Basic-Windows-x64.zip
+            dist/release/LocalVoice-Beta-P5-Basic-Windows-x64.zip
             dist/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 3
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/p4-basic'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/p5-basic'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: windows-p4-basic
+          name: windows-p5-basic
       - name: Check the two release files
         run: sha256sum --check SHA256SUMS.txt
       - name: Publish Windows preview
@@ -62,7 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create p4-basic --verify-tag --prerelease \
-            --title "LocalVoice Beta · P4 Basic · Windows x64" \
-            --notes '请下载 **LocalVoice-Beta-P4-Basic-Windows-x64.zip**，全部解压后双击 **LocalVoiceNative.exe**。无需单独安装 Python。首次启动选择简体中文、English 或日本語，再选择模式。轻量约 0.87 GB，智能约 4.15 GB。已有模型可直接沿用。右 Ctrl 原文，右 Alt 整理，Esc 取消。新增音量条、图标浮窗、原文恢复与托盘运行。默认在本机加密保存最近 20 条文字，24 小时后清理，可在历史记录中关闭。请在升级前退出旧版本。试用包未签名，请核对 SHA256SUMS.txt。' \
-            LocalVoice-Beta-P4-Basic-Windows-x64.zip SHA256SUMS.txt
+          gh release create p5-basic --verify-tag --prerelease \
+            --title "LocalVoice Beta · P5 Basic · Windows x64" \
+            --notes '请下载 **LocalVoice-Beta-P5-Basic-Windows-x64.zip**，全部解压后双击 **LocalVoiceNative.exe**。无需单独安装 Python。首次启动选择简体中文、English 或日本語，再选择模式。轻量约 0.87 GB，智能约 4.15 GB。已有模型可直接沿用。右 Ctrl 原文，右 Alt 整理，Esc 取消。新增独立设置页和键帽图标。录音最长 90 秒，最后 15 秒变色提醒，识别与整理分别显示动画。新增优先粘贴、仅整段粘贴和逐字输入三种选择。默认在本机加密保存最近 20 条文字，24 小时后清理，可在设置中关闭。请在升级前退出旧版本。试用包未签名，请核对 SHA256SUMS.txt。' \
+            LocalVoice-Beta-P5-Basic-Windows-x64.zip SHA256SUMS.txt
