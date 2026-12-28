@@ -1,8 +1,10 @@
-# LocalVoice Beta
+# <img src="assets/fewerkeys.svg" width="42" alt="" align="absmiddle"> FewerKeys
+
+FewerKeys 原名 LocalVoice。当前公开的 P6 Basic 仍使用 LocalVoice 的安装包和程序名。
 
 在微信、邮件或文档里直接说话。Windows 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
 
-**[前往 GitHub 下载 P6 Basic · Windows x64](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/tag/p6-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/issues)
+**[前往 GitHub 下载 P6 Basic · Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
@@ -12,7 +14,7 @@
 | --- | --- | --- |
 | 桌面版 · 本地模型 | 本机语音模型 | 本机文字模型，或只输出原文 |
 | 桌面版 · 自带 API | 本机语音模型 | 仅待整理文字发给你选的 API 服务商，可能收费 |
-| 网页试用 | 录音经 LocalVoice 服务器转发给阿里云百炼 | 原文经本站发送给百炼整理，两份结果经本站返回浏览器 |
+| 网页试用 | 录音经 FewerKeys 服务器转发给阿里云百炼 | 原文经本站发送给百炼整理，两份结果经本站返回浏览器 |
 
 **网页使用云服务，请勿口述敏感信息。** 结束录音或到达时限会上传整段录音，结束前可点「取消，不上传」。本站不保存听写历史，百炼通过北京接入点接收请求，并[依法留存调用数据](https://help.aliyun.com/zh/model-studio/privacy-notice)。希望录音和文字都留在电脑上，请选择桌面版的本地模式。
 
@@ -20,7 +22,7 @@
 
 ## 下载与升级
 
-1. 在[发布页](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/tag/p6-basic)的 **Assets** 中选择 `LocalVoice-Beta-P6-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/download/p6-basic/LocalVoice-Beta-P6-Basic-Windows-x64.zip)。
+1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic)的 **Assets** 中选择 `LocalVoice-Beta-P6-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p6-basic/LocalVoice-Beta-P6-Basic-Windows-x64.zip)。
 2. 完整解压，保留 `_internal` 文件夹，双击 `LocalVoiceNative.exe`。无需另外安装 Python、Handy 或 LM Studio。
 3. 选择简体中文、English 或日本語，按硬件推荐选择模式。确认后才会从 GitHub 和 Hugging Face 下载缺少的组件。ZIP 不含模型。
 
@@ -60,17 +62,21 @@
 
 ## English
 
-[Download P6 Basic for Windows x64](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/tag/p6-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+FewerKeys was previously called LocalVoice. The P6 Basic download and app still use the original name.
+
+[Download P6 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
 
 Under **Assets**, choose the Windows ZIP. Quit any previous version from the system tray, extract the entire archive to a new folder and start `LocalVoiceNative.exe`. Choose English, then select your models. Python is included. Both transcription and editing can run offline. If you use your own API, only the text to edit goes to your provider.
 
 Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to finish, or Esc to cancel. Change keys in **Settings → Dictation shortcuts**. Keep focus in the original field. If insertion fails, copy the result or transcript from the toolbar.
 
-**The web trial uses cloud services.** On stop or timeout, LocalVoice forwards audio and the transcript to Alibaba Cloud Model Studio via its Beijing endpoint. Cancel before stopping to discard the recording. The site keeps no dictation history. [Alibaba Cloud retains request data as required by law](https://help.aliyun.com/zh/model-studio/privacy-notice). Avoid sensitive material. Guests get 5 clips of up to 30 seconds per day. Sign in with ChatGPT for 30 clips of up to 60 seconds per day. Limits reset at midnight UTC.
+**The web trial uses cloud services.** On stop or timeout, FewerKeys forwards audio and the transcript to Alibaba Cloud Model Studio via its Beijing endpoint. Cancel before stopping to discard the recording. The site keeps no dictation history. [Alibaba Cloud retains request data as required by law](https://help.aliyun.com/zh/model-studio/privacy-notice). Avoid sensitive material. Guests get 5 clips of up to 30 seconds per day. Sign in with ChatGPT for 30 clips of up to 60 seconds per day. Limits reset at midnight UTC.
 
 ## 日本語
 
-[Windows x64 版 P6 Basic を入手](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/tag/p6-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+LocalVoice は FewerKeys に名称を変更しました。公開中の P6 Basic の配布ファイルとアプリには旧名称が使われています。
+
+[Windows x64 版 P6 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
 
 **Assets** の Windows 版 ZIP を選びます。旧版はタスクトレイから終了し、新しいフォルダーにすべて展開して `LocalVoiceNative.exe` を起動してください。日本語を選んでモデルを取得すると、音声認識と文章整理をオフラインで使えます。Python の追加インストールは不要です。自分の API を使う場合、指定した事業者に送るのは整理する文章だけです。
 
@@ -82,4 +88,4 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 
 [源码运行、测试和打包](docs/development.md) · [MIT 许可](LICENSE) · [第三方组件与模型许可](THIRD_PARTY.md)
 
-如果这个工具帮到了你，欢迎在 [GitHub](https://github.com/FUJIE-Ohiro/LocalVoice-Beta) 点 **Star**。
+如果这个工具帮到了你，欢迎在 [GitHub](https://github.com/FUJIE-Ohiro/FewerKeys) 点 **Star**。
