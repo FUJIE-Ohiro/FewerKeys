@@ -77,7 +77,6 @@ internal static class L
         {"本地  ·  ",new[]{"Local · ","ローカル · "}},
         {" 整理",new[]{" editing"," 整理"}},
         {" 识别  ·  ",new[]{" speech · "," 認識 · "}},
-        {"API 仍在使用 · 关闭到托盘",new[]{"API active · close to tray","API 使用中 · 閉じてトレイへ"}},
         {"已复制",new[]{"Copied ","コピー済み "}},
         {"剪贴板正被占用，请稍后重试。",new[]{"Clipboard busy. Try again.","クリップボード使用中。再試行してください。"}},
         {"收起对照",new[]{"Hide","閉じる"}},
@@ -161,7 +160,8 @@ internal static class L
         {"API 密钥（仅本次使用，本机服务可留空）",new[]{"API key (session only, optional for local services)","API キー（今回のみ。ローカルは任意）"}},
         {"API 密钥",new[]{"API key","API キー"}},
         {"支持 OpenAI 兼容服务。仅发送待整理的文字，录音保留在本机。",new[]{"OpenAI compatible. Text only. Audio stays local.","OpenAI 互換。文字のみ送信。音声は端末内で処理。"}},
-        {"最小化后仍可听写，关闭到托盘",new[]{"Close to tray","閉じてトレイへ"}},
+        {"关闭窗口后仍在系统托盘运行",new[]{"Keeps running in the tray when closed","閉じてもタスクトレイで動作します"}},
+        {"自定义快捷键不可用，本次已恢复默认键。",new[]{"Custom shortcuts unavailable. Using defaults for this session.","設定したキーが使えないため、今回は既定のキーを使用します。"}},
         {"正在启动…",new[]{"Starting…","起動中…"}},
         {"安装进度",new[]{"Setup progress","進捗"}},
         {"重试",new[]{"Retry","再試行"}},
@@ -227,6 +227,7 @@ internal static class L
     }
     const string Patterns=@"右 Alt|Right Alt|右 Alt
 右 Ctrl|Right Ctrl|右 Ctrl
+右 Shift|Right Shift|右 Shift
 未识别|Unknown|不明
 本地整理|Local editing|ローカル整理
 API 整理|API editing|API 整理

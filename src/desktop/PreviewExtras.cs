@@ -16,6 +16,11 @@ internal sealed partial class Panel
         if(!Delivery.SameField(new[]{42,8},new[]{42,8}) || Delivery.SameField(new[]{42,8},new[]{42,9}) ||
            Delivery.SameField(null,null) || Delivery.SameField(new int[0],new int[0]))
             throw new InvalidOperationException("Field guard");
+        int waits=0;
+        if(!Delivery.Released(()=>true,()=>waits==0,()=>waits++) || waits!=1 ||
+           Delivery.Released(()=>waits==1,()=>true,()=>waits++) || waits!=2 ||
+           Delivery.Released(()=>true,()=>true,()=>waits++) || waits!=6)
+            throw new InvalidOperationException("Bounded release and target check");
         int sends=0;
         const string value="你好🎤";
         Func<uint,Delivery.Input[],int,uint> test=delegate(uint n,Delivery.Input[] keys,int size) {

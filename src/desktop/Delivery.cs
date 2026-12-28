@@ -19,6 +19,7 @@ internal sealed class Delivery
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern int CountClipboardFormats();
     [StructLayout(LayoutKind.Explicit,Size=40)]
     internal struct Input {
         [FieldOffset(0)] public int type;
@@ -37,7 +38,7 @@ internal sealed class Delivery
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process,uint rights,out IntPtr token);
     [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token,int kind,IntPtr buffer,int size,out int length);
-    readonly IntPtr window, control;
+    readonly IntPtr window, control, panel;
     readonly uint process;
     internal bool Typed { get; private set; }
 
@@ -93,9 +94,20 @@ internal sealed class Delivery
                 object value;
                 if(item==null || item.Current.ProcessId!=process || !item.Current.HasKeyboardFocus)return null;
                 if(item.Current.IsPassword || !item.Current.IsEnabled)return new int[0];
-                if((item.Current.ControlType!=ControlType.Edit && item.Current.ControlType!=ControlType.Document) ||
-                   !item.TryGetCurrentPattern(ValuePattern.Pattern,out value))return null;
-                if(((ValuePattern)value).Current.IsReadOnly)return new int[0];
+                if(item.Current.ControlType!=ControlType.Edit && item.Current.ControlType!=ControlType.Document)
+                    return null;
+                // RichTextBox and contenteditable often expose only TextPattern.
+                // Check the caret's read-only attribute without reading text.
+                bool? readOnly=null;
+                if(item.TryGetCurrentPattern(ValuePattern.Pattern,out value))
+                    readOnly=((ValuePattern)value).Current.IsReadOnly;
+                else if(item.TryGetCurrentPattern(TextPattern.Pattern,out value)){
+                    var selections=((TextPattern)value).GetSelection();
+                    if(selections.Length==1)
+                        readOnly=selections[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute) as bool?;
+                }
+                if(!readOnly.HasValue)return null;
+                if(readOnly.Value)return new int[0];
                 int[] id=item.GetRuntimeId();
                 return id!=null && id.Length>1 && Matches() ? id : null;
             } catch {return null;}
@@ -113,6 +125,12 @@ internal sealed class Delivery
     static bool ModifierDown()
     {
         return new[]{0x10,0x11,0x12,0x5b,0x5c,1,2,4,5,6}.Any(k=>GetAsyncKeyState(k)<0);
+    }
+    static bool MayWaitForRelease()
+    {
+        // Never wait for a selection, Windows shortcut or unrelated chord.
+        return !new[]{0x10,0xa2,0xa4,0x5b,0x5c,1,2,4,5,6}.Any(k=>GetAsyncKeyState(k)<0) &&
+            !(GetAsyncKeyState(0xa3)<0 && GetAsyncKeyState(0xa5)<0);
     }
     internal static bool PlainClipboard(string[] formats)
     {
@@ -133,10 +151,10 @@ internal sealed class Delivery
     {
         // Unknown controls retain the original HWND-based paste. They cannot
         // opt into automatic typing. A known unsafe field always vetoes input.
-        if(initial==null || !initial.IsCompleted || initial.Result==null)return !requireKnown;
+        if(initial==null || !initial.Wait(80) || initial.Result==null)return !requireKnown;
         if(initial.Result.Length==0)return false;
         var current=Sample();
-        return current!=null && current.Wait(100) && SameField(initial.Result,current.Result);
+        return current!=null && current.Wait(180) && SameField(initial.Result,current.Result);
     }
 
     internal static bool TryTypeOnce(string text,bool allowed,string expected,
@@ -151,8 +169,9 @@ internal sealed class Delivery
         return ready() && send((uint)keys.Length,keys,40)==keys.Length;
     }
 
-    internal Delivery(Map frame)
+    internal Delivery(Map frame,IntPtr owner)
     {
+        panel=owner;
         window = new IntPtr(Convert.ToInt64(frame["hwnd"]));
         control = new IntPtr(Convert.ToInt64(frame["focus"]));
         GetWindowThreadProcessId(control,out process);
@@ -197,61 +216,175 @@ internal sealed class Delivery
 
     static uint stamp;
     static string previous;
-    static bool hadText;
+    static IntPtr clipboardOwner;
+
     internal static void RestoreClipboard()
     {
-        if (stamp==0) return;
+        uint current=stamp;
+        if (current==0) return;
         try {
-            if (GetClipboardSequenceNumber()==stamp) {
-                if (hadText) SetPrivateText(previous);
-                else Clipboard.Clear();
+            for (int i=0;i<4;i++) {
+                uint ignored;
+                var change=ClipboardSwap.Write(clipboardOwner,current,previous,null,true,out ignored);
+                if(change!=ClipboardSwap.Outcome.Busy)break;
+                Thread.Sleep(12);
             }
         } catch { }
-        stamp=0;
-        previous=null;
+        finally {stamp=0;previous=null;}
     }
-    static void SetPrivateText(string text)
+
+    // A right-hand hotkey may still be coming up. Never send through a
+    // held shortcut, mouse selection, or changed window/control.
+    internal static bool Released(Func<bool> matches,Func<bool> held,Action wait)
     {
-        var data=new DataObject();
-        data.SetText(text);
-        data.SetData("ExcludeClipboardContentFromMonitorProcessing",new System.IO.MemoryStream(new byte[4]));
-        Clipboard.SetDataObject(data,true);
+        for(int i=0;i<5;i++){
+            if(!matches())return false;
+            if(!held())return true;
+            if(i<4)wait();
+        }
+        return false;
+    }
+    internal enum Problem { Target, Clipboard, Locked, Shortcut, Dispatch }
+    internal Problem Failure {get; private set;}
+    bool Block(Problem reason)
+    {
+        Failure=reason;
+        return false;
+    }
+    bool TypeFallback(string text,bool allowed,string expected,uint baseline)
+    {
+        Failure=Problem.Clipboard;
+        Typed=TryTypeOnce(text,allowed,expected,delegate {
+            if(!Matches() || !SameLevel() || !FieldUnchanged(true))return Block(Problem.Locked);
+            if(baseline!=GetClipboardSequenceNumber())return false;
+            if(ModifierDown() || !Matches())return Block(Problem.Target);
+            Failure=Problem.Dispatch;
+            return true;
+        },SendInput);
+        return Typed;
     }
     internal bool Paste(string text,string expected=null,bool allowTyping=false)
     {
         Typed=false;
+        Failure=Problem.Target;
         if (!Matches() || !SafeInline(text)) return false;
         try {
-            if (ModifierDown()) return false;
+            if (!Released(()=>Matches() && MayWaitForRelease(),ModifierDown,()=>Thread.Sleep(12)))
+                return Block(Matches()?Problem.Shortcut:Problem.Target);
             RestoreClipboard();
             uint baseline=GetClipboardSequenceNumber();
-            var old=Clipboard.GetDataObject();
-            // Do not destroy complex clipboard formats or read files/images.
-            if (old!=null && !PlainClipboard(old.GetFormats(false))) {
-                Typed=TryTypeOnce(text,allowTyping,expected,delegate {
-                    return Matches() && SameLevel() && FieldUnchanged(true) &&
-                        baseline==GetClipboardSequenceNumber() && !ModifierDown() && Matches();
-                },SendInput);
-                return Typed;
+            Failure=Problem.Clipboard;
+            bool keepClipboard;
+            try {
+                var old=Clipboard.GetDataObject();
+                // Preserve files, images and rich text without reading their contents.
+                keepClipboard=old!=null && !PlainClipboard(old.GetFormats(false));
+                if(!keepClipboard && CountClipboardFormats()!=0) {
+                    if(old==null || !Clipboard.ContainsText())keepClipboard=true;
+                    else {
+                        previous=Clipboard.GetText();
+                        keepClipboard=String.IsNullOrEmpty(previous) || previous.Length>1048576;
+                    }
+                }
+            } catch(ExternalException) {
+                keepClipboard=true;
             }
-            hadText=Clipboard.ContainsText();
-            previous=hadText ? Clipboard.GetText() : null;
-            if (!FieldUnchanged(false) || baseline!=GetClipboardSequenceNumber() || !Matches()) return false;
-            SetPrivateText(text);
-            stamp=GetClipboardSequenceNumber();
-            if (!Matches() || Clipboard.GetText()!=text || stamp!=GetClipboardSequenceNumber()) {
-                RestoreClipboard(); return false;
+            // Keep sending outside the clipboard exception handler. A failed
+            // or partial SendInput must never lead to a second attempt.
+            if(keepClipboard)return TypeFallback(text,allowTyping,expected,baseline);
+            if (!FieldUnchanged(false))return Block(Problem.Target);
+            for(int attempt=0;;attempt++){
+                if(!Matches() || ModifierDown())return Block(Problem.Target);
+                if(baseline!=GetClipboardSequenceNumber())return false;
+                uint id;
+                var outcome=ClipboardSwap.Write(panel,baseline,text,previous,false,out id);
+                if(outcome==ClipboardSwap.Outcome.Ok){clipboardOwner=panel;stamp=id;break;}
+                if(outcome!=ClipboardSwap.Outcome.Busy)return false;
+                if(attempt==3)return TypeFallback(text,allowTyping,expected,baseline);
+                Thread.Sleep(12);
             }
-            if (expected!=null && !SelectOwnText(expected)) {RestoreClipboard();return false;}
+            if (stamp!=GetClipboardSequenceNumber()) {RestoreClipboard();return false;}
+            Failure=Problem.Target;
+            if (!Matches() || (expected!=null && !SelectOwnText(expected))) {RestoreClipboard();return false;}
             if(ModifierDown() || !Matches() || stamp!=GetClipboardSequenceNumber()) {RestoreClipboard();return false;}
             var keys=new[]{new Input(17,false),new Input(86,false),new Input(86,true),new Input(17,true)};
+            Failure=Problem.Dispatch;
             if (SendInput(4,keys,40)!=4) { RestoreClipboard();return false; }
-            uint id=stamp;
+            uint scheduled=stamp;
             var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(600)};
-            timer.Tick+=delegate { timer.Stop(); if(stamp==id) RestoreClipboard(); };
+            timer.Tick+=delegate { timer.Stop(); if(stamp==scheduled) RestoreClipboard(); };
             timer.Start();
             return true;
         } catch { RestoreClipboard();return false; }
         finally { if (stamp==0) previous=null; }
+    }
+}
+
+// The sequence check and write belong inside the same Win32 clipboard
+// lock, including restoration. A retrying SetDataObject after a separate
+// check can otherwise overwrite a newer user copy.
+internal static class ClipboardSwap
+{
+    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll")] static extern bool CloseClipboard();
+    [DllImport("user32.dll")] static extern bool EmptyClipboard();
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint format,IntPtr data);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint flags,UIntPtr size);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr handle);
+
+    const uint Unicode=13;
+    static readonly uint Private=RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+
+    // Allocate all handles before clearing. Successful SetClipboardData
+    // calls transfer ownership to Windows.
+    static IntPtr Allocate(string text)
+    {
+        IntPtr h=GlobalAlloc(0x42,(UIntPtr)(uint)(text==null?4:checked((text.Length+1)*2)));
+        if(h==IntPtr.Zero || text==null)return h;
+        var ptr=GlobalLock(h);
+        if(ptr==IntPtr.Zero){GlobalFree(h);return IntPtr.Zero;}
+        try {Marshal.Copy(text.ToCharArray(),0,ptr,text.Length);}
+        finally {GlobalUnlock(h);}
+        return h;
+    }
+    static bool Give(uint format,ref IntPtr data)
+    {
+        if(SetClipboardData(format,data)==IntPtr.Zero)return false;
+        data=IntPtr.Zero;
+        return true;
+    }
+    internal enum Outcome { Ok, Busy, Changed, Failed }
+    internal static Outcome Write(IntPtr owner,uint expected,string value,string rollback,bool restoring,out uint stamp)
+    {
+        stamp=0;
+        if(owner==IntPtr.Zero || Private==0)return Outcome.Failed;
+        if(!OpenClipboard(owner))return Outcome.Busy;
+        IntPtr content=IntPtr.Zero,flag=IntPtr.Zero,backup=IntPtr.Zero;
+        try {
+            if(expected!=GetClipboardSequenceNumber() || (restoring && GetClipboardOwner()!=owner))
+                return Outcome.Changed;
+            if(value!=null){
+                content=Allocate(value); flag=Allocate(null);
+                if(content==IntPtr.Zero || flag==IntPtr.Zero)return Outcome.Failed;
+                if(rollback!=null && (backup=Allocate(rollback))==IntPtr.Zero)return Outcome.Failed;
+            }
+            if(!EmptyClipboard())return Outcome.Failed;
+            if(value!=null && (!Give(Private,ref flag) || !Give(Unicode,ref content))){
+                if(backup!=IntPtr.Zero)Give(Unicode,ref backup);
+                return Outcome.Failed;
+            }
+        } finally {
+            CloseClipboard();
+            if(content!=IntPtr.Zero)GlobalFree(content);
+            if(flag!=IntPtr.Zero)GlobalFree(flag);
+            if(backup!=IntPtr.Zero)GlobalFree(backup);
+        }
+        stamp=GetClipboardSequenceNumber();
+        return GetClipboardOwner()==owner && stamp!=0 ? Outcome.Ok : Outcome.Changed;
     }
 }

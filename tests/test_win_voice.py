@@ -369,6 +369,39 @@ class WindowsAudioTests(unittest.TestCase):
             self.io.insert('安静退出')
         self.ui.SendInput.assert_not_called()
 
+    def test_typing_after_trigger_release_rechecks_the_same_control(self):
+        for trigger in (voice._RIGHT_ALT, voice._RIGHT_CTRL):
+            with self.subTest(key=trigger):
+                self.io.begin()
+                self.io.finish()
+                self.ui.held.add(trigger)
+                with patch.object(voice.time, 'sleep', side_effect=lambda _: self.ui.held.clear()) as nap:
+                    self.io.insert('仅一次')
+                nap.assert_called_once()
+                self.ui.SendInput.assert_called_once()
+                self.ui.SendInput.reset_mock()
+        self.io.begin()
+        self.io.finish()
+        self.ui.held.add(voice._RIGHT_CTRL)
+        def change(_):
+            self.ui.held.clear()
+            self.ui.focus = 123
+        with patch.object(voice.time, 'sleep', side_effect=change):
+            with self.assertRaisesRegex(RuntimeError, '焦点'):
+                self.io.insert('不要转移')
+        self.ui.SendInput.assert_not_called()
+
+    def test_typing_rejects_mouse_selection_and_other_shortcuts_without_wait(self):
+        for held in ({1}, {0x5b}, {0xA0}, {voice._RIGHT_CTRL, voice._RIGHT_ALT}):
+            with self.subTest(held=held), patch.object(voice.time, 'sleep') as nap:
+                self.io.begin()
+                self.io.finish()
+                self.ui.held = held
+                with self.assertRaisesRegex(RuntimeError, '按键'):
+                    self.io.insert('不要发出')
+                nap.assert_not_called()
+                self.ui.SendInput.assert_not_called()
+
     def test_bulk_delivery_across_apps_is_single_use(self):
         self.io.paste_all = True
         self.io.begin()

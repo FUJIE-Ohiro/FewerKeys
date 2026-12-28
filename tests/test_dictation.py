@@ -121,6 +121,13 @@ class PipelineTests(unittest.TestCase):
             self.assertTrue(self.frames[-1]['note'].startswith(label))
             self.press('cancel')
 
+    def test_recording_note_uses_custom_bindings(self):
+        self.app.key_names = {'edit': 'F8', 'raw': '右 Shift'}
+        for key, label in [('edit', 'F8 本地整理'), ('raw', '右 Shift 原文')]:
+            self.press(key)
+            self.assertTrue(self.frames[-1]['note'].startswith(label))
+            self.press('cancel')
+
     def test_edit_and_no_saved_content(self):
         self.press('edit')
         self.press('raw')  # Only pressing the same key can finish the recording.

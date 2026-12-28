@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'dist/LocalVoiceNative'
-NAME = 'LocalVoice-Beta-P5-Basic-Windows-x64'
+NAME = 'LocalVoice-Beta-P6-Basic-Windows-x64'
 NOTICE = ('expat.txt', 'libmpdec.txt', 'zlib.txt')
 WINDOWS_RUNTIME = ('api-ms-win-', 'ucrtbase', 'vcruntime', 'msvcp', 'concrt')
 ALLOWED = {'.dll', '.exe', '.pyd', '.zip', '.txt', '.md', '.xaml', '.ico'}

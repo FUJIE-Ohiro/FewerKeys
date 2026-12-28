@@ -298,7 +298,7 @@
     </ScrollViewer>
     <Border x:Name="Footer" Grid.Row="2" BorderBrush="#E6EBE9" BorderThickness="0,1,0,0" Margin="32,0">
       <DockPanel LastChildFill="True">
-        <TextBlock x:Name="ClosingHint" Text="最小化后仍可听写，关闭到托盘" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
+        <TextBlock x:Name="ClosingHint" Text="关闭窗口后仍在系统托盘运行" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
         <Ellipse x:Name="StatusDot" Fill="#67837A" Width="8" Height="8" Margin="1,0,9,0"/>
         <TextBlock x:Name="Status" Text="正在启动…" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis"/>
       </DockPanel>

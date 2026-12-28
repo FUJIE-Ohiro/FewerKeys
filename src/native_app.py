@@ -31,7 +31,7 @@ from session import Session, saved_model
 from usage import Activity, write_json
 import secrets
 from vram_budget import Budget, DriverMemory
-from win_voice import VoiceIO
+from win_voice import DEFAULT_SHORTCUTS, SHORTCUTS, VoiceIO
 
 
 DATA = HOME / 'data'
@@ -64,6 +64,7 @@ class NativeSession(Session):
             self.current = local_editor(legacy)
         self.speech_size = selected()
         self.grant = secrets.token_hex(16)
+        self.shortcut_ids = DEFAULT_SHORTCUTS
 
     @property
     def default_local(self):
@@ -86,7 +87,10 @@ class NativeSession(Session):
         return ''
 
     def state(self, *args, **kwargs):
-        return dict(super().state(*args, **kwargs), speech=speech_state(self.speech_size), grant=self.grant)
+        edit, raw = self.shortcut_ids
+        return dict(super().state(*args, **kwargs), speech=speech_state(self.speech_size), grant=self.grant,
+                    editBinding=edit, rawBinding=raw, editKey=SHORTCUTS[edit][1], rawKey=SHORTCUTS[raw][1],
+                    keyChoices={code: pair[1] for code, pair in SHORTCUTS.items()})
 
 
 class Application:
@@ -187,8 +191,43 @@ class Application:
                     answer['reason'] = 'failed'
         self.panel.send(answer)
 
+    def bind_shortcuts(self, edit, raw):
+        if not self.io.hotkeys.bind(edit, raw):
+            return False
+        self.session.shortcut_ids = (edit, raw)
+        self.voice.key_names = {'edit': SHORTCUTS[edit][1], 'raw': SHORTCUTS[raw][1]}
+        return True
+
+    def restore_shortcuts(self):
+        # Retain the saved choice if another application owns a key this time.
+        try:
+            saved = json.loads((DATA / 'native-shortcuts.json').read_text('utf-8'))
+            if isinstance(saved, dict) and self.bind_shortcuts(saved.get('edit'), saved.get('raw')):
+                return ''
+        except FileNotFoundError:
+            return ''
+        except (OSError, ValueError, RecursionError):
+            pass
+        return '自定义快捷键不可用，本次已恢复默认键。'
+
+    def configure_shortcuts(self, message):
+        edit, raw = message.get('edit'), message.get('raw')
+        if self.voice.recording or self.session.pending:
+            result = 'busy'
+        elif not self.bind_shortcuts(edit, raw):
+            result = 'conflict'
+        else:
+            try:
+                write_json(DATA / 'native-shortcuts.json', {'edit': edit, 'raw': raw})
+                result = 'saved'
+            except OSError:
+                result = 'temporary'
+        self.panel.send(dict(self.session.state(), shortcutResult=result))
+
     def configure(self, message):
         send = self.panel.send
+        if message.get('op') == 'shortcuts':
+            return self.configure_shortcuts(message)
         if message.get('op') == 'delivery':
             self.io.paste_all = message.get('paste') is True
             return
@@ -295,9 +334,10 @@ class Application:
             self.voice = Dictation(self.io, speech, self.session, self.activity, self.panel, self.stopped,
                                    pool, budget=budget)
             self.io.start()
+            shortcut_note = self.restore_shortcuts()
             # Avoid allocating another large model just by opening the B window.
             # Only start an editor when the current memory budget allows it.
-            if self.panel.send(dict(self.session.state(), cloud=bool(cloud))):
+            if self.panel.send(dict(self.session.state(shortcut_note), cloud=bool(cloud))):
                 self.listen()
 
 

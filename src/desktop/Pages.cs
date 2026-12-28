@@ -56,6 +56,66 @@ internal sealed partial class Panel
         Get<StackPanel>("WorkspaceBody").Children.Clear();
         Button("Journal").Content=P("历史记录","History","履歴");
     }
+    void ShortcutSettings(StackPanel stack)
+    {
+        Line(stack,P("听写快捷键","Dictation shortcuts","音声入力キー"),19);
+        // Older clients without editable bindings still show their actual keys.
+        if(!lastState.ContainsKey("keyChoices")) {
+            Line(stack,Label("EditKey").Text+"  "+Label("EditLabel").Text+"      "+Label("RawKey").Text+
+                P("  原文输入      Esc  取消录音","  Original      Esc  Cancel","  原文入力      Esc  キャンセル"));
+            return;
+        }
+        var choices=(Map)lastState["keyChoices"];
+        var codes=choices.Keys.ToArray();
+        var labels=codes.Select(k=>L.T((string)choices[k])).ToArray();
+        var row=new WrapPanel();stack.Children.Add(row);
+        Func<string,string,ComboBox> picker=(title,binding)=>{
+            var group=new StackPanel{Orientation=Orientation.Horizontal};
+            row.Children.Add(group);
+            Line(group,title).VerticalAlignment=VerticalAlignment.Center;
+            var menu=new ComboBox{ItemsSource=labels,SelectedIndex=Array.IndexOf(codes,(string)lastState[binding]),
+                Width=118,Height=33,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(8,4,16,4)};
+            System.Windows.Automation.AutomationProperties.SetName(menu,title);
+            group.Children.Add(menu);
+            return menu;
+        };
+        var edit=picker(P("智能整理","AI edit","AI 整理"),"editBinding");
+        var raw=picker(P("原文输入","Original","原文入力"),"rawBinding");
+        var msg=Line(stack,"",13);
+        Action<string,string> submit=(first,second)=>{
+            row.IsEnabled=false;
+            Send(new {op="shortcuts",edit=first,raw=second});
+        };
+        var apply=ActionButton(row,P("应用","Apply","適用"),
+            delegate{submit(codes[edit.SelectedIndex],codes[raw.SelectedIndex]);});
+        ActionButton(row,P("恢复默认","Reset","既定に戻す"),delegate{submit("alt_right","ctrl_right");});
+        Action changed=delegate{
+            bool duplicate=edit.SelectedIndex==raw.SelectedIndex;
+            apply.IsEnabled=!duplicate && edit.SelectedIndex>=0 && raw.SelectedIndex>=0 &&
+                (codes[edit.SelectedIndex]!=(string)lastState["editBinding"] ||
+                 codes[raw.SelectedIndex]!=(string)lastState["rawBinding"]);
+            msg.Foreground=Brush("#A14424");
+            msg.Text=duplicate?P("请为两种操作选择不同的键。","Choose two different keys.","別々のキーを選択してください。"):"";
+            msg.Visibility=Visible(duplicate);
+        };
+        edit.SelectionChanged+=delegate{changed();};
+        raw.SelectionChanged+=delegate{changed();};
+        changed();
+        if(lastState.ContainsKey("shortcutResult")) {
+            string result=(string)lastState["shortcutResult"];
+            lastState.Remove("shortcutResult");
+            msg.Visibility=Visibility.Visible;
+            if(result=="saved"){
+                msg.Foreground=Brush("#07654F");
+                msg.Text=P("快捷键已保存并生效。","Shortcuts saved and active.","キーを保存し、適用しました。");
+            } else if(result=="busy")msg.Text=P("请先结束录音或完成服务设置。","Finish recording or service setup first.","録音またはサービス設定を完了してください。");
+            else if(result=="temporary")msg.Text=P("保存失败，新快捷键仅本次有效。","Could not save. New shortcuts apply to this session only.","保存失敗。今回は新しいキーを使用します。");
+            else msg.Text=P("快捷键已被占用或不可用，仍使用原设置。","A key is in use or unavailable. Previous shortcuts retained.","キーが使用中か無効です。元の設定を維持します。");
+        }
+        Line(stack,P("单独轻按开始，再按同一个键结束。Esc 取消录音。选用 F 键会占用对应的单键功能。",
+            "Tap once to start, again to stop. Esc cancels. Selected F keys are reserved while LocalVoice runs.",
+            "単独で押すと開始、再度押すと終了。Esc でキャンセル。選んだ F キーは起動中に専用になります。"),13);
+    }
     void SettingsPage()
     {
         if(welcoming || setup || journal==null || lastState==null)return;
@@ -70,12 +130,7 @@ internal sealed partial class Panel
             Width=140,Height=32,VerticalContentAlignment=VerticalAlignment.Center};
         row.Children.Add(language);
         language.SelectionChanged+=delegate { if(language.SelectedIndex>=0)source.SelectedIndex=language.SelectedIndex; };
-        Line(stack,P("听写快捷键","Dictation shortcuts","音声入力キー"),19);
-        Line(stack,Label("EditKey").Text+"  "+Label("EditLabel").Text+"      "+Label("RawKey").Text+
-            P("  原文输入      Esc  取消录音","  Original      Esc  Cancel","  原文入力      Esc  キャンセル"));
-        Line(stack,P("按一下开始，再按同一个键结束。倒计时变红后请收尾，到时自动识别。",
-            "Tap once to start and again to stop. Finish when the timer turns red. Transcription starts automatically at zero.",
-            "同じキーで開始・終了。残り時間が赤くなったら話をまとめてください。終了時に自動認識します。"),13);
+        ShortcutSettings(stack);
         var modes=new WrapPanel{Margin=new Thickness(0,13,0,3)};
         stack.Children.Add(modes);
         Line(modes,P("输入方式","Input method","入力方法")).FontWeight=FontWeights.SemiBold;

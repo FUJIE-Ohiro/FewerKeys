@@ -1,7 +1,7 @@
 """Windows dictation I/O. Only explicit recording uses the microphone.
 
 The hotkey callback must enqueue its argument and return immediately. Call the
-remaining methods from the application worker. The right-hand shortcut filter
+remaining methods from the application worker. The single-key shortcut filter
 emits actions only. No typed text, key history or clipboard access.
 """
 import ctypes as c
@@ -89,9 +89,15 @@ def _apis():
 
 _RIGHT_ALT, _RIGHT_CTRL = 0xA5, 0xA3
 _TAPS = {_RIGHT_ALT: 'edit', _RIGHT_CTRL: 'raw'}
+DEFAULT_SHORTCUTS = ('alt_right', 'ctrl_right')
+# Fixed non-printing keys only. Windows reserves F12 for the debugger.
+SHORTCUTS = {'alt_right': (_RIGHT_ALT, '右 Alt'), 'ctrl_right': (_RIGHT_CTRL, '右 Ctrl'),
+             'shift_right': (0xA1, '右 Shift'),
+             **{f'F{i}': (0x6F + i, f'F{i}') for i in range(1, 12)}}
 _MODIFIERS = (0xA0, 0xA1, 0xA2, _RIGHT_CTRL, 0xA4, _RIGHT_ALT, 0x5B, 0x5C)
 _MENU_MASK = 0xE8  # Unassigned VK. Keep solo Alt from focusing the menu.
 _MASK_MESSAGE = 0x8001
+_BIND_MESSAGE = 0x8002
 _INJECTED = 0x10
 _KEY_UP = 0x80
 _TAP_MS = 650
@@ -146,16 +152,52 @@ class _Hotkeys:
 
 
 class _RightTaps(_Hotkeys):
-    """Recognize only physical modifier taps and pass every physical key through.
+    """Recognize solo physical taps and leave modifier chords intact.
 
-    RegisterHotKey cannot defer activation until release. Only the two right
-    modifiers can be pending. Any other key simply vetoes a tap.
+    Reserve function keys with RegisterHotKey to detect conflicts and avoid
+    triggering other apps. Only the hook can defer activation until release
+    and reject injected events. Never dispatch the duplicate WM_HOTKEY.
     """
     def __init__(self, ui, callback, enabled):
         super().__init__(ui, _TAPS, callback)
         self.enabled = enabled
         self.held = set()
         self.pending = None
+        self.reserved = set()
+        self.request = None
+
+    def bind(self, edit, raw):
+        # The worker serializes all requests. Windows registrations and tap
+        # state must be changed together, on the thread that owns the hook.
+        if not (isinstance(edit, str) and isinstance(raw, str) and edit != raw
+                and edit in SHORTCUTS and raw in SHORTCUTS):
+            return False
+        keys = {SHORTCUTS[edit][0]: 'edit', SHORTCUTS[raw][0]: 'raw'}
+        result = threading.Event()
+        self.request = keys, result
+        if not self.thread.is_alive() or not self.ui.PostThreadMessageW(
+                self.thread.native_id, _BIND_MESSAGE, 0, 0):
+            return False
+        while not result.wait(.1):
+            if not self.thread.is_alive():
+                return False
+        return self.keys == keys
+
+    def _apply(self, keys):
+        needed = keys.keys() - set(_MODIFIERS)
+        added = []
+        for vk in sorted(needed - self.reserved):
+            if not self.ui.RegisterHotKey(None, vk, _MOD_NOREPEAT, vk):
+                for new in added:
+                    self.ui.UnregisterHotKey(None, new)
+                return
+            added.append(vk)
+        for vk in self.reserved - needed:
+            self.ui.UnregisterHotKey(None, vk)
+        self.reserved = needed
+        self.held.clear()
+        self.pending = None
+        self.keys = keys
 
     def _modified(self, vk):
         # Includes left Ctrl on AltGr layouts and held mouse buttons.
@@ -210,6 +252,11 @@ class _RightTaps(_Hotkeys):
                 raise RuntimeError('无法启用右 Alt 和右 Ctrl，请重新打开独立版。')
             self.ready.set()
             while ui.GetMessageW(c.byref(msg), None, 0, 0) > 0:
+                if msg.message == _BIND_MESSAGE and self.request is not None:
+                    keys, result = self.request
+                    self.request = None
+                    self._apply(keys)
+                    result.set()
                 if (msg.message == _MASK_MESSAGE and self.pending == (_RIGHT_ALT, msg.wParam)
                         and ui.GetAsyncKeyState(_RIGHT_ALT) & 0x8000):
                     # Mask menu activation after Alt-down without typing any text
@@ -222,6 +269,8 @@ class _RightTaps(_Hotkeys):
         except Exception as exc:
             self.error = exc
         finally:
+            for vk in self.reserved:
+                ui.UnregisterHotKey(None, vk)
             if hook:
                 ui.UnhookWindowsHookEx(hook)
             self.ready.set()
@@ -462,8 +511,18 @@ class VoiceIO:
                 raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
             if self.paste_all:
                 return 'paste'  # the STA panel revalidates focus before a single paste
-            if any(self.ui.GetAsyncKeyState(k) & 0x8000 for k in _MODIFIERS) or target != _target(self.ui):
-                raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
+            # Let a just-released right-hand trigger settle before sending any
+            # input. Never wait through a selection or a different shortcut.
+            for attempt in range(5):
+                held = {k for k in (*_MODIFIERS, 1, 2, 4, 5, 6)
+                        if self.ui.GetAsyncKeyState(k) & 0x8000}
+                if target != _target(self.ui):
+                    raise RuntimeError('输入焦点已变化或无法确认，未自动输入。')
+                if not held:
+                    break
+                if attempt == 4 or held not in ({_RIGHT_CTRL}, {_RIGHT_ALT}):
+                    raise RuntimeError('按键或鼠标未松开，未自动输入。')
+                time.sleep(.012)
             if self.ui.SendInput(len(events), events, c.sizeof(_Input)) != len(events):
                 raise RuntimeError('未能完整输入，请检查目标窗口及权限。')
 

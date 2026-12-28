@@ -324,8 +324,6 @@ internal sealed partial class Panel
         if (speechSize.Length > 0)
             status = speechSize.ToUpperInvariant() + L.T(" 识别  ·  ") + status;
         Label("Status").Text = status;
-        Label("ClosingHint").Text = api ? L.T("API 仍在使用 · 关闭到托盘") :
-            P("关闭到托盘 · 浮窗回箭头恢复原文","Close to tray · Undo in toolbar","トレイに格納 · 戻る矢印で原文復元");
         Label("Status").ToolTip = status;
         Get<Ellipse>("StatusDot").Fill = Brush(api ? "#C47D19" : "#219A6D");
     }
@@ -437,6 +435,22 @@ internal sealed partial class Panel
         }
     }
 
+    static string DeliveryIssue(Delivery.Problem failure)
+    {
+        switch(failure) {
+            case Delivery.Problem.Clipboard:
+                return P("剪贴板占用或格式受限，请复制结果","Clipboard busy or unsupported. Copy the result.","クリップボードを使用できません。結果をコピーしてください。");
+            case Delivery.Problem.Locked:
+                return P("无法核实输入框，已保留剪贴板","Could not verify the field. Clipboard kept.","入力欄を確認できません。コピー内容は保持しました。");
+            case Delivery.Problem.Shortcut:
+                return P("按键尚未松开，请复制结果","A key is still held. Copy the result.","キーが押されています。結果をコピーしてください。");
+            case Delivery.Problem.Dispatch:
+                return P("输入可能不完整，请先核对目标位置","Input may be incomplete. Check the target first.","入力が不完全な可能性があります。入力先を確認してください。");
+            default:
+                return P("输入位置已变或不可用，请复制结果","Input target changed or unavailable. Copy the result.","入力先を確認できません。結果をコピーしてください。");
+        }
+    }
+
     void Voice(Map data, bool preview)
     {
         string phase = data["phase"] as string;
@@ -450,7 +464,7 @@ internal sealed partial class Panel
             feedback.Recording(padTarget);
             recordingTarget = null;
             if (!preview && !window.IsActive && data.ContainsKey("hwnd") && journal.PasteAll) {
-                recordingTarget = new Delivery(data);
+                recordingTarget = new Delivery(data,new System.Windows.Interop.WindowInteropHelper(window).Handle);
                 recordingTarget.StartCheck();
             }
         }
@@ -478,14 +492,14 @@ internal sealed partial class Panel
             if (!preview) {
                 target = null;
                 if (!inserted && phase=="done" && data.ContainsKey("hwnd")) {
-                    target = new Delivery(data);
+                    target = new Delivery(data,new System.Windows.Interop.WindowInteropHelper(window).Handle);
                     if (data.ContainsKey("paste") && (bool)data["paste"]) {
                         bool checkedAtStart = target.SameHandles(recordingTarget);
                         if (checkedAtStart) target=recordingTarget;
                         bool fallback=checkedAtStart && journal.PasteAll && !journal.PasteOnly;
                         if ((recordingTarget!=null && !checkedAtStart) ||
                             !target.Paste(Delivery.Inline(text),allowTyping:fallback)) {
-                            note=L.T("未自动粘贴，请复制结果");
+                            note=DeliveryIssue(target.Failure);
                             phase="error"; target=null;
                         } else note=target.Typed ?
                             P("已保留剪贴板，改用逐字输入，请核对","Clipboard preserved. Check the typed text.","クリップボードを保持しました。入力結果を確認してください。") :
@@ -558,6 +572,7 @@ internal sealed partial class Panel
                 Get<ScrollViewer>("MainBody").Visibility=Visibility.Visible;
                 Get<Border>("Footer").Visibility=Visibility.Visible;
                 Update(data);
+                if (settingsOpen && data.ContainsKey("shortcutResult")) SettingsPage();
                 break;
             case "level": indicator.Level(Convert.ToInt32(data["value"])); break;
             case "voice":

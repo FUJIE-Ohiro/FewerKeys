@@ -31,6 +31,7 @@ class Dictation:
         self.io, self.speech, self.session = io, speech, session
         self.activity, self.panel, self.stopped = activity, panel, stopped
         self.recording = None
+        self.key_names = {'edit': '右 Alt', 'raw': '右 Ctrl'}
         self.pool = pool
         self.budget = budget
         self.loading = {}
@@ -106,9 +107,10 @@ class Dictation:
         editor = self.session.current
         self.io.begin()
         self.recording = Recording(key, editor, time.monotonic() + LIMIT)
-        label = '右 Ctrl 原文' if key == 'raw' else {
-            'api': '右 Alt API 整理', 'raw': '右 Alt 原文'
-        }.get(editor.size, '右 Alt 本地整理')
+        action = '原文' if key == 'raw' else {
+            'api': 'API 整理', 'raw': '原文'
+        }.get(editor.size, '本地整理')
+        label = self.key_names[key] + ' ' + action
         target = getattr(self.io, 'target', None)
         anchor = dict(hwnd=target[0], focus=target[1]) if isinstance(target, tuple) else {}
         if not self.notify('recording', label + '  ·  再按结束，Esc 取消', limit=LIMIT, **anchor):
