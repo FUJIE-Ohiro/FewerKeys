@@ -13,6 +13,7 @@ import AVFoundation
             dispatchMain()
         }
         // AppKit must own the main run loop, outside any running main-queue job.
+        if args.contains("--ui-test") { setbuf(stdout,nil); print("Launching UI check") }
         launch()
     }
     @MainActor static func launch() {
@@ -185,7 +186,7 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
     func quit() {
         download?.cancel()
         finish(cancel:true)
-        Task { await editor.stop(); NSApp.reply(toApplicationShouldTerminate:true) }
+        editor.lifetime.terminate()
     }
 }
 
@@ -230,6 +231,7 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
         state.configure()
         show()
         if CommandLine.arguments.contains("--ui-test") {
+            print("Window initialized")
             DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
                 precondition(self.window.isVisible)
                 self.state.language = 1
@@ -251,7 +253,8 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool { show(); return true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if CommandLine.arguments.contains("--ui-test") { print("Quit requested") }
         state.quit()
-        return .terminateLater
+        return .terminateNow
     }
 }

@@ -118,7 +118,29 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     }
 }
 
+// AppKit can enter a modal loop while quitting. Stop the local subprocess
+// synchronously so teardown never waits for another main-queue callback.
+final class ChildLifetime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var exiting = false
+    func start(_ p: Process) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !exiting else { throw Failure.edit }
+        try p.run()
+        process = p
+    }
+    func terminate() {
+        lock.lock()
+        defer { lock.unlock() }
+        exiting = true
+        if let process, process.isRunning { process.terminate() }
+    }
+}
+
 actor Writer {
+    nonisolated let lifetime = ChildLifetime()
     static let prompt = (try? String(contentsOf: Bundle.main.url(forResource: "basic", withExtension: "txt")!,
                                      encoding: .utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
     // The app language is independent of the language spoken. Avoid injecting
@@ -180,7 +202,7 @@ actor Writer {
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
-        try p.run()
+        try lifetime.start(p)
         worker = p
         for _ in 0..<360 {
             try await Task.sleep(for:.milliseconds(250))
