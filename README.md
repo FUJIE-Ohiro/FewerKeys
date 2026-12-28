@@ -4,6 +4,10 @@
 
 **[下载 Windows x64 试用包 · P5 Basic](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/download/p5-basic/LocalVoice-Beta-P5-Basic-Windows-x64.zip)**　[版本说明与 SHA-256](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/releases/tag/p5-basic)　[反馈问题](https://github.com/FUJIE-Ohiro/LocalVoice-Beta/issues)
 
+**[打开网页体验 LocalVoice](https://localvoice.test53578325.chatgpt.site/)**　游客每天 5 次，每次最多 30 秒。用 ChatGPT 账号登录后每天 30 次，每次最多 60 秒。按 UTC 日期重置。清除 Cookie 或更换浏览器会改变游客身份。
+
+网页当前使用浏览器识别和基础规则整理，浏览器可能会将语音发送给识别服务。请先试用非敏感内容。已登录用户可选用个人词典，只有主动上传的词条才会存到账户，可在其他浏览器取回或删除。桌面版独立运行，无需登录，离线听写不受网页次数限制。
+
 ## 第一次使用
 
 1. 下载上方 ZIP，选择 **全部解压**，保留 `_internal` 文件夹，双击 `LocalVoiceNative.exe`。无需另装 Python、Handy 或 LM Studio。
