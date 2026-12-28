@@ -1,10 +1,10 @@
 # <img src="assets/fewerkeys.svg" width="42" alt="" align="absmiddle"> FewerKeys
 
-**随口写**（原 LocalVoice） · **FewerKeys** · **こえうち**。沿用原有模型、设置及本地历史记录。
+**随口写**（原 LocalVoice） · **FewerKeys** · **こえうち**。
 
-在微信、邮件或文档里直接说话。Windows 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
+在微信、邮件或文档里直接说话。Windows 和 Mac 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
 
-**[前往 GitHub 下载 P8.2 Basic · Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
+**[下载 Mac 预览版 · Apple 芯片](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1)**　**[下载 Windows x64 · P8.2 Basic](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
@@ -13,14 +13,20 @@
 | 使用方式 | 谁听到录音 | 谁处理文字 |
 | --- | --- | --- |
 | 桌面版 · 本地模型 | 本机语音模型 | 本机文字模型，或只输出原文 |
-| 桌面版 · 自带 API | 本机语音模型 | 仅待整理文字发给你选的 API 服务商，可能收费 |
+| Windows 版 · 自带 API | 本机语音模型 | 仅待整理文字发给你选的 API 服务商，可能收费 |
 | 网页试用 | 录音经 FewerKeys 服务器转发给阿里云百炼 | 原文经本站发送给百炼整理，两份结果经本站返回浏览器 |
 
 **网页使用云服务，请勿口述敏感信息。** 结束录音或到达时限会上传整段录音，结束前可点「取消，不上传」。本站不保存听写历史，百炼通过北京接入点接收请求，并[依法留存调用数据](https://help.aliyun.com/zh/model-studio/privacy-notice)。希望录音和文字都留在电脑上，请选择桌面版的本地模式。
 
 网页游客按 Cookie 计次，每天 5 次，每次最长 30 秒。用 ChatGPT 账号登录后每天 30 次，每次最长 60 秒。按 UTC 日期重置。登录后可选用个人词典，只有主动上传的词条才会存到账户，可取回或删除。桌面版无需登录，离线听写不受网页次数限制。
 
-## 下载与升级
+## Mac 预览版
+
+支持 **Apple 芯片（M1 及以后）· macOS 14+**。打开 [Mac 发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1)，下载 `FewerKeys-Mac-Preview-1-arm64.zip`，核对校验值后解压并拖入“应用程序”。此包未经 Apple 公证，系统可能拦截启动。请先阅读[安装和权限说明](macos/README.md)。无需 Python。
+
+选语言后下载本地语音模型（850 MB），可加装本地 4B 整理模型（2.50 GB）。⌥ 空格输入原文，⌥ ⇧ 空格智能整理。麦克风和跨应用写入仍需实机试用反馈。没有辅助功能权限也可在主窗口听写和复制。以下下载、模型与设置说明适用于 Windows。
+
+## Windows 下载与升级
 
 1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)的 **Assets** 中选择 `FewerKeys-P8.2-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p8.2-basic/FewerKeys-P8.2-Basic-Windows-x64.zip)。
 2. 完整解压，保留 `_internal` 文件夹，双击 `FewerKeys.exe`。无需另外安装 Python、Handy 或 LM Studio。
@@ -66,11 +72,13 @@
 
 ## English
 
-FewerKeys (formerly LocalVoice) keeps your existing models, preferences and local history.
+FewerKeys is an offline dictation app for Windows and Apple silicon Macs.
 
-[Download P8.2 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+[Mac preview · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Setup and limitations](macos/README.md#english) · [Download P8.2 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
 
-New in P8.2 Basic · Hardware-based recommendations, optional SenseVoice Small for CPU dictation, a local model loading indicator and occasional timing hints. Both hints can be disabled in Settings.
+**Mac preview** · Extract the ZIP and drag FewerKeys.app to Applications. This build is not notarized. Option + Space for raw text, add Shift for local AI editing.
+
+**Windows** · New in P8.2 Basic · Hardware-based recommendations, optional SenseVoice Small for CPU dictation, a local model loading indicator and occasional timing hints. Both hints can be disabled in Settings.
 
 Under **Assets**, choose the Windows ZIP. Quit any previous version from the system tray, extract the entire archive to a new folder and start `FewerKeys.exe`. Choose English, then select your models. Python is included. Both transcription and editing can run offline. If you use your own API, only the text to edit goes to your provider.
 
@@ -80,11 +88,13 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 
 ## 日本語
 
-FewerKeys（こえうち、旧 LocalVoice）は、既存のモデルや設定、端末内の履歴を引き継ぎます。
+FewerKeys（こえうち）は、Windows と Apple シリコン搭載 Mac に対応したオフライン音声入力アプリです。
 
-[Windows x64 版 P8.2 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+[Mac プレビュー版 · Apple シリコン、macOS 14 以降](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [使い方と制限](macos/README.md#日本語) · [Windows x64 版 P8.2 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
 
-P8.2 Basic では PC に合わせた推奨構成、CPU で動く SenseVoice Small、モデル読み込み表示、録音の冒頭と末尾のヒントを追加しました。各ヒントは設定でオフにできます。
+**Mac プレビュー版** · ZIP を展開し、FewerKeys.app を「アプリケーション」に移動します。Apple の公証は未取得です。⌥ スペースで原文、⌥ ⇧ スペースで AI 編集を使えます。
+
+**Windows 版** · P8.2 Basic では PC に合わせた推奨構成、CPU で動く SenseVoice Small、モデル読み込み表示、録音の冒頭と末尾のヒントを追加しました。各ヒントは設定でオフにできます。
 
 **Assets** の Windows 版 ZIP を選びます。旧版はタスクトレイから終了し、新しいフォルダーにすべて展開して `FewerKeys.exe` を起動してください。日本語を選んでモデルを取得すると、音声認識と文章整理をオフラインで使えます。Python の追加インストールは不要です。自分の API を使う場合、指定した事業者に送るのは整理する文章だけです。
 

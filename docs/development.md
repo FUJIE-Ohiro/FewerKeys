@@ -1,5 +1,7 @@
 # 从源码运行
 
+Mac 使用 Swift 与 AppKit，请参阅 [macOS 构建说明](../macos/README.md#build-from-source)。以下为 Windows 流程。
+
 使用 Windows x64、Python 3.11 x64 和 .NET Framework 4.8。以下命令都从仓库根目录运行。
 
 ```powershell
