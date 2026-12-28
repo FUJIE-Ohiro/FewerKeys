@@ -11,7 +11,7 @@ from config import HOME, ROOT, MAC, FROZEN
 def ensure_built() -> Path:
     """Return the cached x64 console executable used for the UI's stdio bridge."""
     if FROZEN or MAC:
-        name = 'LocalVoicePanel' if MAC else 'LocalVoice.Desktop.exe'
+        name = 'LocalVoicePanel' if MAC else 'FewerKeys.Desktop.exe'
         binary = ROOT / 'desktop' / name
         if not binary.is_file():
             raise FileNotFoundError(binary)
@@ -21,10 +21,12 @@ def ensure_built() -> Path:
         raise FileNotFoundError(f'No desktop C# sources in {ROOT / "desktop"}')
 
     runtime = HOME / 'runtime'
-    executable = runtime / 'LocalVoice.Desktop.exe'
+    executable = runtime / 'FewerKeys.Desktop.exe'
     stamp = executable.with_suffix('.sha256')
     # Include this build recipe so changing compiler flags also invalidates the cache.
     digest = hashlib.sha256(Path(__file__).read_bytes())
+    icon = ROOT.parent / 'assets/FewerKeys.ico'
+    digest.update(icon.read_bytes())
     for source in sources:
         digest.update(source.name.encode('utf-8'))
         digest.update(hashlib.sha256(source.read_bytes()).digest())
@@ -49,7 +51,7 @@ def ensure_built() -> Path:
         result = subprocess.run(
             [compiler, '/noconfig', '/nologo', '/target:exe', '/platform:x64',
              '/langversion:5', '/codepage:65001', '/utf8output', '/optimize+',
-             f'/out:{output}', *(f'/reference:{framework / name}.dll' for name in references),
+             f'/win32icon:{icon}', f'/out:{output}', *(f'/reference:{framework / name}.dll' for name in references),
              *sources],
             env={k: v for k, v in os.environ.items() if not k.upper().startswith('LOCALVOICE_API_')},
             cwd=tmp, creationflags=subprocess.CREATE_NO_WINDOW,

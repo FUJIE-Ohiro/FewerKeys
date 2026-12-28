@@ -586,7 +586,7 @@ internal sealed partial class Panel
                 }
                 string prompt = L.T("要将智能听写的文字交给 ") + data["host"] + L.T(" 整理吗？\n\n")
                     + ((bool)data["local"] ? L.T("这是本机服务。") : L.T("文字将发送到这台远程服务器。"))
-                    + L.T("录音和原文听写留在本机。\n切回本地或退出独立版后，本次 API 配置失效。");
+                    + L.T("录音和原文听写留在本机。\n切回本地或退出应用后，本次 API 配置失效。");
                 bool yes = Ask(prompt);
                 Send(new { op = yes ? "confirm" : "cancel" });
                 break;
@@ -616,11 +616,11 @@ internal sealed partial class Panel
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var view = (Window)XamlReader.Parse(File.ReadAllText(args[0], Encoding.UTF8));
         var panel = new Panel(view);
-        var iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"LocalVoice.ico"));
+        var iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"FewerKeys.ico"));
         // The source tree keeps its public resources under assets. Frozen builds
         // place the same icon next to Window.xaml.
         if (!File.Exists(iconPath))
-            iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"..","..","assets","LocalVoice.ico"));
+            iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"..","..","assets","FewerKeys.ico"));
         var icon=new IconBitmapDecoder(new Uri(iconPath),BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
         BitmapFrame brand=icon.Frames[0];
         foreach(var frame in icon.Frames) if(frame.PixelWidth>brand.PixelWidth)brand=frame;
@@ -629,7 +629,7 @@ internal sealed partial class Panel
         if (args.Length == 3 && args[1] == "--render")
         {
             panel.Preview(args[2]);
-            var destination=System.IO.Path.GetFullPath(System.IO.Path.Combine(args[2],"LocalVoice.ico"));
+            var destination=System.IO.Path.GetFullPath(System.IO.Path.Combine(args[2],"FewerKeys.ico"));
             if(!String.Equals(destination,iconPath,StringComparison.OrdinalIgnoreCase))File.Copy(iconPath,destination,true);
             return 0;
         }

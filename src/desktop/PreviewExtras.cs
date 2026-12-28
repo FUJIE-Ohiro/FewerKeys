@@ -130,7 +130,11 @@ internal sealed partial class Panel
             Get<TextBox>("Pad").Clear();
             Welcome(data);save("welcome");
             foreach(string id in new[]{"zh","en","ja"}) {
-                ChangeLanguage(id);save("plan-"+id);
+                ChangeLanguage(id);
+                string expected=id=="zh"?"FewerKeys · 随口写":id=="ja"?"FewerKeys · こえうち":"FewerKeys";
+                if(window.Title!=expected || Get<TextBlock>("BrandName").Text!=expected)
+                    throw new InvalidOperationException("Localized app name mismatch: "+id);
+                save("plan-"+id);
                 FinishPlan();Progress("正在下载 语音识别模型 0.6B（0.85 GB）",42,false);save("progress-"+id);
                 Update(fixture);
                 if(id=="en" && Label("EditKey").Text!="Right Alt") throw new InvalidOperationException("Language");

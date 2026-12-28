@@ -1,6 +1,6 @@
 # 第三方组件
 
-LocalVoice Beta 的项目代码采用 [MIT](https://opensource.org/license/mit) 许可，完整声明见 LICENSE。下列第三方组件保留各自许可。
+FewerKeys 的项目代码采用 [MIT](https://opensource.org/license/mit) 许可，完整声明见 LICENSE。下列第三方组件保留各自许可。
 
 ## Windows 试用包
 

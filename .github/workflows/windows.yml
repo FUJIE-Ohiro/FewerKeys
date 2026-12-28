@@ -3,7 +3,7 @@ name: Windows x64
 on:
   push:
     branches: [main]
-    tags: [p6-basic]
+    tags: [p6.1-basic]
   pull_request:
     branches: [main]
 
@@ -35,17 +35,17 @@ jobs:
       - name: Verify ZIP and generate SHA-256
         run: python -X utf8 scripts/package_beta.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.ref == 'refs/tags/p6-basic'
+        if: github.ref == 'refs/tags/p6.1-basic'
         with:
-          name: windows-p6-basic
+          name: windows-p6.1-basic
           path: |
-            dist/release/LocalVoice-Beta-P6-Basic-Windows-x64.zip
+            dist/release/FewerKeys-P6.1-Basic-Windows-x64.zip
             dist/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 3
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/p6-basic'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/p6.1-basic'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: windows-p6-basic
+          name: windows-p6.1-basic
       - name: Check the two release files
         run: sha256sum --check SHA256SUMS.txt
       - name: Publish Windows preview
@@ -62,17 +62,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create p6-basic --verify-tag --prerelease \
-            --title "LocalVoice Beta · P6 Basic · Windows x64" \
-            --notes-file - LocalVoice-Beta-P6-Basic-Windows-x64.zip SHA256SUMS.txt <<'NOTES'
-          **请在 Assets 下载 `LocalVoice-Beta-P6-Basic-Windows-x64.zip`**。升级前请在系统托盘退出旧版，解压到新目录，运行 `LocalVoiceNative.exe`。可沿用已有模型，无需另装 Python。试用包未签名，请核对 `SHA256SUMS.txt`。
+          gh release create p6.1-basic --verify-tag --prerelease \
+            --title "FewerKeys · 随口写 · こえうち · P6.1 Basic · Windows x64" \
+            --notes-file - FewerKeys-P6.1-Basic-Windows-x64.zip SHA256SUMS.txt <<'NOTES'
+          **请在 Assets 下载 `FewerKeys-P6.1-Basic-Windows-x64.zip`**。升级前请在系统托盘退出旧版，解压到新目录，运行 `FewerKeys.exe`。可沿用已有模型，无需另装 Python。试用包未签名，请核对 `SHA256SUMS.txt`。
 
+          - 新名称和键帽图标，沿用 LocalVoice 的模型、设置和本地历史记录。本包为公开基础版。
           - 在「设置 → 听写快捷键」更改整理和原文输入键。默认右 Alt 整理、右 Ctrl 原文，同一个键按两次开始和结束，Esc 取消。
           - 改进剪贴板暂时被占用时的输入。请保持光标在原输入框。未自动输入时，浮窗可以复制结果或原文。
           - 桌面版可选本地转写（约 0.87 GB）、本地转写与整理（共约 4.15 GB）或用自己的 API 整理文字。桌面版的录音在本机识别。
           - [网页试用](https://localvoice.test53578325.chatgpt.site/)使用云服务。录音和识别原文经本站发到阿里云百炼北京接入点，百炼依法留存调用数据。请勿口述敏感信息，录音结束前可取消上传。
 
-          **English** · Extract the Windows ZIP and run `LocalVoiceNative.exe`. You can now change both dictation keys in Settings. Audio stays on your PC with the desktop app. The optional web trial sends audio and transcripts to Alibaba Cloud.
+          **English** · Extract the Windows ZIP and run `FewerKeys.exe`. The renamed app keeps existing models and settings. Change both dictation keys in Settings. Audio stays on your PC with the desktop app. The optional web trial sends audio and transcripts to Alibaba Cloud.
 
-          **日本語** · Windows 版の ZIP をすべて展開し、`LocalVoiceNative.exe` を起動してください。音声入力キーは設定で変更できます。PC 版は端末内で音声を認識します。Web 版では音声と原文を Alibaba Cloud に送信します。
+          **日本語** · こえうち（旧 LocalVoice）はモデルと設定を引き継ぎます。Windows 版の ZIP をすべて展開し、`FewerKeys.exe` を起動してください。音声入力キーは設定で変更できます。PC 版は端末内で音声を認識します。Web 版では音声と原文を Alibaba Cloud に送信します。
           NOTES

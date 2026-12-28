@@ -69,7 +69,7 @@ class Desktop:
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), env=env,
             )
             self._process = child
-            threading.Thread(target=self._read, args=(child,), name='LocalVoice UI',
+            threading.Thread(target=self._read, args=(child,), name='FewerKeys UI',
                              daemon=True).start()
 
     def _read(self, child):

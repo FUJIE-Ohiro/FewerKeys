@@ -58,9 +58,9 @@ internal sealed partial class Panel
         Get<ScrollViewer>("MainBody").Visibility=Get<Border>("Footer").Visibility=Visibility.Collapsed;
         window.SourceInitialized+=delegate {
             tray=new Forms.NotifyIcon { Icon=System.Drawing.Icon.ExtractAssociatedIcon(
-                System.Reflection.Assembly.GetExecutingAssembly().Location),Text="LocalVoice",Visible=true };
+                System.Reflection.Assembly.GetExecutingAssembly().Location),Text=BrandName,Visible=true };
             string icon=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(
-                System.Reflection.Assembly.GetExecutingAssembly().Location),"LocalVoice.ico");
+                System.Reflection.Assembly.GetExecutingAssembly().Location),"FewerKeys.ico");
             if(File.Exists(icon)) tray.Icon=new System.Drawing.Icon(icon);
             tray.MouseClick+=delegate(object sender,Forms.MouseEventArgs e) {
                 if(e.Button==Forms.MouseButtons.Left) Open();
@@ -70,6 +70,7 @@ internal sealed partial class Panel
         };
         Application.Current.SessionEnding+=delegate { ExitNow(); };
     }
+    static string BrandName { get { return L.T("FewerKeys · 随口写"); } }
     void ChangeLanguage(string id)
     {
         HideBubble();
@@ -80,7 +81,7 @@ internal sealed partial class Panel
         L.Language=id; L.Refresh();
         if(lastState!=null) VoiceStatus("",false);
         feedback.Stop();
-        window.Title="LocalVoice";
+        window.Title=BrandName;
         if(tray!=null) TrayMenu();
         if(welcoming) { Plans(welcomeData);return; }
         if(setup) { Progress(setupMessage,setupPercent,setupError);return; }
@@ -93,8 +94,9 @@ internal sealed partial class Panel
     }
     void TrayMenu()
     {
+        tray.Text=BrandName;
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add(P("打开 LocalVoice","Open LocalVoice","LocalVoice を開く"),null,delegate{Open();});
+        menu.Items.Add(P("打开随口写","Open FewerKeys","こえうちを開く"),null,delegate{Open();});
         menu.Items.Add(P("历史记录","History","履歴"),null,delegate{Open(); History();});
         menu.Items.Add(P("设置","Settings","設定"),null,delegate{Open(); SettingsPage();});
         menu.Items.Add(P("退出","Quit","終了"),null,delegate{ExitNow();});

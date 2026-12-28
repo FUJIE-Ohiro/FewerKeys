@@ -22,7 +22,7 @@ def build():
         (ROOT / 'assets/basic.txt', 'assets'),
         (Path(sys.base_prefix) / 'LICENSE.txt', 'python-license'),
         (ROOT / 'src/desktop/Window.xaml', 'desktop'),
-        (ROOT / 'assets/LocalVoice.ico', 'desktop'),
+        (ROOT / 'assets/FewerKeys.ico', 'desktop'),
         (ensure_built(), 'desktop'),
     ]:
         assets.extend(['--add-data', f'{source}:{dest}'])
@@ -31,20 +31,20 @@ def build():
     with tempfile.TemporaryDirectory(prefix='native-', dir=destination) as temp:
         work = Path(temp)
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--windowed', '--onedir',
-                        '--noupx', '--name', 'LocalVoiceNative', '--workpath', work / 'work',
+                        '--noupx', '--name', 'FewerKeys', '--workpath', work / 'work',
                         '--specpath', work, '--distpath', work, '--log-level', 'WARN',
-                        '--icon', ROOT / 'assets/LocalVoice.ico', *assets, ROOT / 'src/native_app.py'],
+                        '--icon', ROOT / 'assets/FewerKeys.ico', *assets, ROOT / 'src/native_app.py'],
                        check=True)
-        payload = work / 'LocalVoiceNative'
+        payload = work / 'FewerKeys'
         env = dict(os.environ, LOCALVOICE_NATIVE_HOME=str(work / '测试目录'))
-        subprocess.run([payload / 'LocalVoiceNative.exe', '--package-check'],
+        subprocess.run([payload / 'FewerKeys.exe', '--package-check'],
                        check=True, env=env, timeout=45)
-        target = destination / 'LocalVoiceNative'
+        target = destination / 'FewerKeys'
         # Never replace an in-use application or an earlier experimental build.
         if target.exists():
             raise FileExistsError(f'Archive the previous build first: {target}')
         payload.rename(target)
-        print(target / 'LocalVoiceNative.exe')
+        print(target / 'FewerKeys.exe')
 
 
 if __name__ == '__main__':

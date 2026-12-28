@@ -30,7 +30,7 @@ internal sealed partial class Panel
     {
         bool yes=false;
         var stack=new StackPanel {Margin=new Thickness(24)};
-        var dialog=new Window{Owner=window.IsVisible?window:null,Title="LocalVoice",Width=438,
+        var dialog=new Window{Owner=window.IsVisible?window:null,Title=BrandName,Width=438,
             SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
             WindowStartupLocation=window.IsVisible?WindowStartupLocation.CenterOwner:WindowStartupLocation.CenterScreen,
             Content=stack,ShowInTaskbar=false,Topmost=true};
@@ -113,7 +113,7 @@ internal sealed partial class Panel
             else msg.Text=P("快捷键已被占用或不可用，仍使用原设置。","A key is in use or unavailable. Previous shortcuts retained.","キーが使用中か無効です。元の設定を維持します。");
         }
         Line(stack,P("单独轻按开始，再按同一个键结束。Esc 取消录音。选用 F 键会占用对应的单键功能。",
-            "Tap once to start, again to stop. Esc cancels. Selected F keys are reserved while LocalVoice runs.",
+            "Tap once to start, again to stop. Esc cancels. Selected F keys are reserved while FewerKeys runs.",
             "単独で押すと開始、再度押すと終了。Esc でキャンセル。選んだ F キーは起動中に専用になります。"),13);
     }
     void SettingsPage()
@@ -222,7 +222,7 @@ internal sealed partial class Panel
         Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
         Get<ComboBox>("Locale").Visibility=Visibility.Collapsed;
         var stack=Page();
-        Line(stack,"LocalVoice",32).Margin=new Thickness(0,60,0,18);
+        Line(stack,"FewerKeys",32).Margin=new Thickness(0,60,0,18);
         Line(stack,"选择界面语言    /    Choose language    /    言語を選択",18);
         foreach(string key in new[]{"zh","en","ja"}) {
             var b=ActionButton(stack,key=="zh"?"简体中文":key=="ja"?"日本語":"English",delegate{
@@ -234,7 +234,7 @@ internal sealed partial class Panel
     {
         Get<ComboBox>("Locale").Visibility=Visibility.Visible;
         var stack=Page();
-        Line(stack,P("欢迎使用 LocalVoice","Welcome to LocalVoice","LocalVoice へようこそ"),25);
+        Line(stack,P("欢迎使用随口写","Welcome to FewerKeys","こえうちへようこそ"),25);
         var hw=(Map)data["hardware"];
         var installed=(Map)data["installed"];
         var amounts=(Map)data["downloads"];

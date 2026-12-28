@@ -48,7 +48,7 @@ def single_instance():
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise RuntimeError('独立版已在运行，请从任务栏打开。') from None
+            raise RuntimeError('随口写已在运行，请从任务栏打开。') from None
         yield
 
 
@@ -315,7 +315,7 @@ class Application:
             stack.callback(self.panel.close)
             self.panel.show()
             if not self.panel.ready.wait(15):
-                raise RuntimeError('无法打开独立版窗口。')
+                raise RuntimeError('无法打开随口写窗口。')
             cloud = self.provision()
             if self.stopped():
                 return
@@ -350,11 +350,11 @@ def startup_error(error):
     if language == 'zh':
         return str(error)
     if language == 'ja':
-        return ('LocalVoice は起動済みです。トレイから開いてください。' if running else
+        return ('こえうちは起動済みです。トレイから開いてください。' if running else
                 '起動できません。インストールとショートカットを確認してください。')
-    text = ('LocalVoice is running. Open it from the tray.' if running else
+    text = ('FewerKeys is running. Open it from the tray.' if running else
             'Unable to start. Check the installation and keyboard shortcuts.')
-    return text if language == 'en' else text + '\n' + str(error) + '\nLocalVoice を起動できません。'
+    return text if language == 'en' else text + '\n' + str(error) + '\nこえうちを起動できません。'
 
 
 def package_check():
@@ -417,5 +417,5 @@ if __name__ == '__main__':
         if sys.stderr is not None:
             raise
         if '--package-check' not in sys.argv and '--check-audio' not in sys.argv:
-            ctypes.windll.user32.MessageBoxW(0, startup_error(error), 'LocalVoice', 48)
+            ctypes.windll.user32.MessageBoxW(0, startup_error(error), 'FewerKeys', 48)
         sys.exit(2)

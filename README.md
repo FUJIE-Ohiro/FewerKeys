@@ -1,10 +1,10 @@
 # <img src="assets/fewerkeys.svg" width="42" alt="" align="absmiddle"> FewerKeys
 
-FewerKeys 原名 LocalVoice。当前公开的 P6 Basic 仍使用 LocalVoice 的安装包和程序名。
+**随口写**（原 LocalVoice） · **FewerKeys** · **こえうち**。沿用原有模型、设置及本地历史记录。
 
 在微信、邮件或文档里直接说话。Windows 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
 
-**[前往 GitHub 下载 P6 Basic · Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
+**[前往 GitHub 下载 P6.1 Basic · Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
@@ -22,8 +22,8 @@ FewerKeys 原名 LocalVoice。当前公开的 P6 Basic 仍使用 LocalVoice 的�
 
 ## 下载与升级
 
-1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic)的 **Assets** 中选择 `LocalVoice-Beta-P6-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p6-basic/LocalVoice-Beta-P6-Basic-Windows-x64.zip)。
-2. 完整解压，保留 `_internal` 文件夹，双击 `LocalVoiceNative.exe`。无需另外安装 Python、Handy 或 LM Studio。
+1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic)的 **Assets** 中选择 `FewerKeys-P6.1-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p6.1-basic/FewerKeys-P6.1-Basic-Windows-x64.zip)。
+2. 完整解压，保留 `_internal` 文件夹，双击 `FewerKeys.exe`。无需另外安装 Python、Handy 或 LM Studio。
 3. 选择简体中文、English 或日本語，按硬件推荐选择模式。确认后才会从 GitHub 和 Hugging Face 下载缺少的组件。ZIP 不含模型。
 
 **从旧版升级**　右键系统托盘图标选「退出」，再将新包解压到单独目录。可沿用已有模型，建议先保留旧版目录以便回退。只点主窗口的 × 会让程序在托盘继续运行。
@@ -62,11 +62,11 @@ FewerKeys 原名 LocalVoice。当前公开的 P6 Basic 仍使用 LocalVoice 的�
 
 ## English
 
-FewerKeys was previously called LocalVoice. The P6 Basic download and app still use the original name.
+FewerKeys (formerly LocalVoice) keeps your existing models, preferences and local history.
 
-[Download P6 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+[Download P6.1 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
 
-Under **Assets**, choose the Windows ZIP. Quit any previous version from the system tray, extract the entire archive to a new folder and start `LocalVoiceNative.exe`. Choose English, then select your models. Python is included. Both transcription and editing can run offline. If you use your own API, only the text to edit goes to your provider.
+Under **Assets**, choose the Windows ZIP. Quit any previous version from the system tray, extract the entire archive to a new folder and start `FewerKeys.exe`. Choose English, then select your models. Python is included. Both transcription and editing can run offline. If you use your own API, only the text to edit goes to your provider.
 
 Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to finish, or Esc to cancel. Change keys in **Settings → Dictation shortcuts**. Keep focus in the original field. If insertion fails, copy the result or transcript from the toolbar.
 
@@ -74,11 +74,11 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 
 ## 日本語
 
-LocalVoice は FewerKeys に名称を変更しました。公開中の P6 Basic の配布ファイルとアプリには旧名称が使われています。
+FewerKeys（こえうち、旧 LocalVoice）は、既存のモデルや設定、端末内の履歴を引き継ぎます。
 
-[Windows x64 版 P6 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+[Windows x64 版 P6.1 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p6.1-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
 
-**Assets** の Windows 版 ZIP を選びます。旧版はタスクトレイから終了し、新しいフォルダーにすべて展開して `LocalVoiceNative.exe` を起動してください。日本語を選んでモデルを取得すると、音声認識と文章整理をオフラインで使えます。Python の追加インストールは不要です。自分の API を使う場合、指定した事業者に送るのは整理する文章だけです。
+**Assets** の Windows 版 ZIP を選びます。旧版はタスクトレイから終了し、新しいフォルダーにすべて展開して `FewerKeys.exe` を起動してください。日本語を選んでモデルを取得すると、音声認識と文章整理をオフラインで使えます。Python の追加インストールは不要です。自分の API を使う場合、指定した事業者に送るのは整理する文章だけです。
 
 右 Alt で文章整理、右 Ctrl で原文入力を開始します。同じキーで終了、Esc でキャンセルできます。キーは **設定 → 音声入力キー** で変更できます。処理中は元の入力欄から移動しないでください。自動入力できない場合は、ツールバーから結果または原文をコピーできます。
 
