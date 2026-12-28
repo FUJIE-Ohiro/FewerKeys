@@ -17,6 +17,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash macos/build.sh
+      - name: Check main window, floating panel and quit
+        timeout-minutes: 1
+        run: '"$RUNNER_TEMP/FewerKeys.app/Contents/MacOS/FewerKeys" --ui-test'
       - name: Test offline inference on synthetic speech
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         run: bash macos/test.sh

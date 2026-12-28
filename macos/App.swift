@@ -2,10 +2,17 @@ import SwiftUI
 import AVFoundation
 
 @main enum App {
-    @MainActor static func main() async throws {
+    @MainActor static func main() {
         let args = CommandLine.arguments
         if args.contains("--self-test") { smoke(); return }
-        if args.count == 3 && args[1] == "--synthetic" { try await synthetic(args[2]); return }
+        if args.count == 3 && args[1] == "--synthetic" {
+            Task.detached {
+                do { try await synthetic(args[2]); exit(0) }
+                catch { print("Integration check failed:", error); exit(1) }
+            }
+            dispatchMain()
+        }
+        // AppKit must own the main run loop, outside any running main-queue job.
         launch()
     }
     @MainActor static func launch() {
