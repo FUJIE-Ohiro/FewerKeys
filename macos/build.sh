@@ -39,7 +39,10 @@ done
 iconutil -c icns "$icons" -o "$res/AppIcon.icns"
 swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -parse-as-library -import-objc-header macos/Bridge.h \
   macos/*.swift -L "$lib" -ltranscribe -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$c/MacOS/FewerKeys"
-for bin in "$lib"/*.dylib "$lib/Editor/"* "$c/MacOS/FewerKeys"; do codesign -fs - "$bin"; done
+for bin in "$lib"/*.dylib "$lib/Editor/"* "$c/MacOS/FewerKeys"; do
+  lipo -verify_arch arm64 "$bin"
+  codesign -fs - "$bin"
+done
 codesign -fs - "$app"
 codesign --verify --deep --strict "$app"
 "$lib/Editor/llama-server" --version

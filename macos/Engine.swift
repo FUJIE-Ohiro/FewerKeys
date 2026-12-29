@@ -3,7 +3,7 @@ import CryptoKit
 import NaturalLanguage
 import AVFoundation
 
-enum Failure: Error { case model, audio, edit, download }
+enum Failure: Error { case model, audio, edit, download, tooLong }
 enum Model: CaseIterable {
     case voice, writer
     var file: String { self == .voice ? "Qwen3-ASR-0.6B-Q8_0.gguf" : "Qwen3-4B-Instruct-2507-Q4_K_M.gguf" }
@@ -33,6 +33,9 @@ enum Model: CaseIterable {
             digest.update(data: data)
         }
         guard digest.finalize().map({ String(format:"%02x",$0) }).joined() == hash else { throw Failure.download }
+    }
+    func checkInstalledFile() async throws {
+        try verify(path)
     }
     func install(_ progress: @escaping (Double) -> Void) async throws {
         let manager = FileManager.default
@@ -141,8 +144,8 @@ final class ChildLifetime: @unchecked Sendable {
 
 actor Writer {
     nonisolated let lifetime = ChildLifetime()
-    static let prompt = (try? String(contentsOf: Bundle.main.url(forResource: "basic", withExtension: "txt")!,
-                                     encoding: .utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+    static let prompt = Bundle.main.url(forResource: "basic", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
     // The app language is independent of the language spoken. Avoid injecting
     // Chinese user labels into English/Japanese transcripts.
     static func instructions(_ text: String) -> (String,String) {
@@ -213,7 +216,8 @@ actor Writer {
         throw Failure.edit
     }
     func edit(_ raw: String) async throws -> String {
-        guard !Self.prompt.isEmpty, raw.count <= 1200, Model.writer.installed else { throw Failure.edit }
+        guard raw.count <= 1200 else { throw Failure.tooLong }
+        guard !Self.prompt.isEmpty, Model.writer.installed else { throw Failure.edit }
         idle?.cancel()
         do {
             try await start()

@@ -50,8 +50,8 @@ struct Home: View {
             } else {
                 ScrollView {
                     VStack(alignment:.leading,spacing:16) {
-                        if s.voice { recorder }
                         if !s.notice.isEmpty { Text(s.notice).foregroundStyle(.primary).textSelection(.enabled) }
+                        if s.voice { recorder }
                         if !s.voice || !s.writer { models }
                         if s.voice { settings }
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(3)
@@ -151,11 +151,16 @@ struct Home: View {
             if !s.keysOK { Text(s.t("快捷键冲突，请换一组。","Shortcut conflict. Select another pair.","別のキーを選択してください。")).foregroundStyle(.orange) }
             Toggle(s.t("用快捷键时，尝试写回原输入框","Insert into the original field on shortcut","ショートカット時に元の入力欄へ挿入"),isOn:$s.automatic)
             if s.automatic {
-                Text(s.t("仅在支持的输入框中生效。切换窗口或缺少辅助功能权限时，请手动复制。","Supported fields only. Copy manually if you switch windows or deny Accessibility.","対応する入力欄のみ。画面を切り替えた場合や権限がない場合はコピーしてください。")).foregroundStyle(.secondary)
-                Button(s.t("打开辅助功能设置","Open Accessibility settings","アクセシビリティ設定を開く")) {
-                    NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                if s.accessibility {
+                    Text(s.t("仅支持可确认的输入框。窗口、光标或选区变化时，请手动复制。","Supported fields only. Copy manually if the window, cursor or selection changes.","ウインドウ、カーソル、選択範囲が変わった場合は手動でコピーしてください。")).foregroundStyle(.secondary)
+                } else {
+                    Text(s.t("自动写入需要辅助功能权限。若列表中没有 FewerKeys，请点 ＋ 添加。","Allow Accessibility for automatic insertion. Use + to add FewerKeys if missing.","自動入力にはアクセシビリティの許可が必要です。一覧にない場合は ＋ で FewerKeys を追加してください。"))
+                    Button(s.t("打开辅助功能设置","Open Accessibility settings","アクセシビリティ設定を開く")) {
+                        NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    }
                 }
             }
+            Button(s.t("校验本地模型","Verify local models","モデルを検証")) { s.checkModels() }
         }.disabled(s.phase != .idle)
     }
 }
