@@ -116,7 +116,7 @@ internal sealed partial class Panel
             if(size=="api" && !Ask(P("切换后会停用本次 API。改用本地组合吗？","Switch to this local setup and disconnect the current API?","現在の API を無効にして端末内の構成に切り替えますか？")+
                                      "\n\n"+PairName(s,e)+"\n"+PlanCost(row)))return;
             Get<PasswordBox>("Secret").Clear();
-            Busy(P("正在应用组合…","Applying setup…","構成を適用中…"));
+            Get<StackPanel>("Controls").IsEnabled=false;
         }
         Send(new {op="plan",speech=s,editor=e});
     }
@@ -244,6 +244,7 @@ internal sealed partial class Panel
         if(rec==null)return false;
         var hw=(Map)data["hardware"];
         if(first)Line(stack,P("欢迎使用随口写","Welcome to FewerKeys","こえうちへようこそ"),25).Margin=new Thickness(0,13,0,7);
+        if(first && importedFile)Line(stack,ImportedMessage()).Foreground=Brush("#07654F");
         var hardware=new DockPanel{Margin=new Thickness(0,first?4:6,0,0)};stack.Children.Add(hardware);
         if(!first) {
             var refresh=ActionButton(hardware,L.T("重新检测"),delegate{Busy(L.T("正在检测硬件…"));Send(new{op="refresh"});});
@@ -265,12 +266,13 @@ internal sealed partial class Panel
             panel.Collapsed+=delegate{alternativesOpen=false;};
         } else {
             OnboardCustom(stack,data,rec);
-            var note=Line(stack,P("按需下载，复用已有文件。SenseVoice 来自 GitHub，Qwen 来自 GitHub 和 Hugging Face。\n历史记录默认在本机加密保存 24 小时，最多 20 条，可在设置中关闭。",
-                "Only missing files are downloaded. SenseVoice uses GitHub. Qwen uses GitHub and Hugging Face.\nHistory is encrypted locally for 24 hours (up to 20 entries). Turn it off in Settings.",
-                "不足分のみ取得します。SenseVoice は GitHub、Qwen は GitHub と Hugging Face を利用します。\n履歴は既定で最新 20 件を端末内で暗号化して 24 時間保存します。設定で無効化できます。"),13);
+            var note=Line(stack,P("仅下载缺少的文件。来源包括 GitHub、Hugging Face 和 ModelScope（备用）。\n历史记录默认在本机加密保存 24 小时，最多 20 条，可在设置中关闭。",
+                "Missing files come from GitHub, Hugging Face or the ModelScope mirror.\nHistory is encrypted locally for 24 hours (up to 20 entries). Turn it off in Settings.",
+                "不足分のみ GitHub、Hugging Face または ModelScope（予備）から取得します。\n履歴は既定で最新 20 件を端末内で暗号化して 24 時間保存します。設定で無効化できます。"),13);
             note.Margin=new Thickness(0,18,0,8);note.Foreground=Brush("#586964");
             var row=new WrapPanel();stack.Children.Add(row);
             ActionButton(row,P("上一步","Back","戻る"),delegate{Welcome(data);});
+            ImportButton(row);
             if(Object.Equals(data["cached"],true))ActionButton(row,
                 P("沿用已安装模型","Keep installed models","既存モデルを使う"),
                 delegate{FinishPlan();Send(new{op="plan",keep=true});});

@@ -1,17 +1,14 @@
 """First-run components for the installed application. HTTPS and pinned digests only."""
-import hashlib
-import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import tempfile
 import zipfile
 
 from config import HOME, MAC, MODEL_REPOS, model_name
 from polish import LLAMA, MODELS
+from transfer import Cancelled, awake, checkpoint, download, verified
 
-WIN = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32'
 CACHE = HOME / 'downloads'
 LLAMA_URL = 'https://github.com/ggml-org/llama.cpp/releases/download/b13368/'
 CUDA = [
@@ -30,66 +27,6 @@ WEIGHTS = {
     '14b': (model_name('14b'), '0e50c01ee999871cc2b0021a02bbd9ee3379507a',
             '712c0791d5124d3dd6d1e4968de1201207afeae49c6e10fbeb9c58fe00c58555', 9001753376),
 }
-
-
-class Cancelled(Exception):
-    pass
-
-
-def verified(path, digest, size):
-    if not path.is_file() or (size and path.stat().st_size != size):
-        return False
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest() == digest
-
-
-def download(url, digest, size, path, label, report, cancel):
-    """Keep interrupted .part files for retry. Never publish unverified bytes."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    report('正在检查' + label, -1)
-    if path.exists():
-        if verified(path, digest, size):
-            return path
-        raise RuntimeError('现有文件校验失败，请移走后重试：' + str(path))
-    part = path.with_name(path.name + '.part')
-    if cancel.is_set():
-        raise Cancelled()
-    current = part.stat().st_size if part.exists() else 0
-    if shutil.disk_usage(path.parent).free < max(0, size-current) + 256 * 2**20:
-        raise RuntimeError('磁盘空间不足，请先腾出空间。')
-    if current and (not size or current >= size):
-        if verified(part, digest, size):
-            part.rename(path)
-            return path
-        part.unlink()
-    curl = '/usr/bin/curl' if MAC else str(WIN / 'curl.exe')
-    command = [curl, '-q', '--fail', '--silent', '--location', '--proto', '=https',
-               '--proto-redir', '=https', '--connect-timeout', '25', '--speed-limit', '1024',
-               '--speed-time', '60', '--retry', '2', '--continue-at', '-', '--output', str(part), url]
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('LOCALVOICE_API_')}
-    with subprocess.Popen(command, env=env, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL) as proc:
-        try:
-            while proc.poll() is None:
-                if cancel.wait(.35):
-                    raise Cancelled()
-                got = part.stat().st_size if part.exists() else 0
-                report(f'正在下载{label}  ·  {got / 1e6:.0f} MB',
-                       min(99, 100 * got // size) if size else -1)
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-    if proc.returncode:
-        if proc.returncode in (33, 36) and part.exists():
-            part.unlink()
-        raise RuntimeError(label + '下载失败。请检查网络并重试。')
-    report('正在校验' + label, -1)
-    if not verified(part, digest, size):
-        part.unlink(missing_ok=True)
-        raise RuntimeError(label + '校验失败。请重试。')
-    part.rename(path)
-    return path
 
 
 def remaining(path, size):
@@ -134,7 +71,7 @@ def runtime_install(report, cancel):
         raise RuntimeError('本地推理程序不完整，请先移走目录：' + str(LLAMA.parent))
     if MAC and platform.machine() != 'arm64':
         raise RuntimeError('此 Mac 可用本地原文听写或 API 整理。')
-    with tempfile.TemporaryDirectory(dir=root) as tmp:
+    with awake(), tempfile.TemporaryDirectory(dir=root) as tmp:
         staged = Path(tmp) / 'llama'
         for name, digest, length in ([METAL] if MAC else CUDA):
             src = download(LLAMA_URL + name, digest, length, CACHE / name,
@@ -146,9 +83,10 @@ def runtime_install(report, cancel):
                                timeout=120, check=True)
             else:
                 with zipfile.ZipFile(src) as archive:
-                    archive.extractall(staged)
-            if cancel.is_set():
-                raise Cancelled()
+                    for member in archive.infolist():
+                        checkpoint(cancel)
+                        archive.extract(member, staged)
+            checkpoint(cancel)
         if not (staged / LLAMA.name).is_file():
             raise RuntimeError('推理组件不完整。')
         staged.rename(LLAMA.parent)

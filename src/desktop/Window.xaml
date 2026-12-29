@@ -197,11 +197,13 @@
             </StackPanel>
           </Grid>
         </Border>
+        <StackPanel x:Name="MainTransfers"/>
         <Expander x:Name="ModelPane" IsExpanded="True" Header="模型与服务" Margin="0,14,0,0" FontSize="15" Foreground="#07654F">
         <StackPanel x:Name="Controls" IsEnabled="False">
           <StackPanel x:Name="PlanOverview" Visibility="Collapsed"/>
           <Expander x:Name="ModelLibrary" Header="模型库与个人 API" Foreground="#07654F" IsExpanded="True" Margin="0,6,0,2">
           <StackPanel>
+          <WrapPanel x:Name="ImportRow" Margin="0,8,0,0"/>
           <Grid x:Name="SpeechRow" Visibility="Collapsed" Margin="0,12,0,0">
             <StackPanel>
               <TextBlock Text="语音识别" FontSize="18" FontWeight="SemiBold"/>
@@ -321,7 +323,8 @@
     <ScrollViewer x:Name="SetupOverlay" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" Background="White"
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <Grid Margin="32,8,32,36">
-        <StackPanel MaxWidth="480" VerticalAlignment="Center">
+        <StackPanel x:Name="SetupTransfers" MaxWidth="560" VerticalAlignment="Center"/>
+        <StackPanel x:Name="SetupLegacy" MaxWidth="480" VerticalAlignment="Center">
           <Border x:Name="SetupMark" Width="60" Height="60" CornerRadius="18" HorizontalAlignment="Left" Background="#E2F5ED">
             <TextBlock x:Name="SetupIcon" FontFamily="Segoe MDL2 Assets" Text="&#xE896;" FontSize="25"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#116E50"/>

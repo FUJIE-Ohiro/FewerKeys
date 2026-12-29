@@ -83,8 +83,12 @@ internal sealed partial class Panel
         feedback.Stop();
         window.Title=BrandName;
         if(tray!=null) TrayMenu();
+        var importRow=Get<WrapPanel>("ImportRow");
+        importRow.Children.Clear();
+        ImportButton(importRow);
         if(welcoming) { Plans(welcomeData);return; }
-        if(setup) { Progress(setupMessage,setupPercent,setupError);return; }
+        if(transfer!=null)transfer.Refresh();
+        if(setup) { if(transfer==null)Progress(setupMessage,setupPercent,setupError);return; }
         if(lastState!=null) {
             bool api=Get<StackPanel>("ApiPanel").Visibility==Visibility.Visible;
             Update(lastState); if(api) Tab(true);

@@ -3,7 +3,7 @@ name: Windows x64
 on:
   push:
     branches: [main]
-    tags: [p8.2-basic]
+    tags: [p8.3-basic]
   pull_request:
     branches: [main]
 
@@ -46,17 +46,17 @@ jobs:
       - name: Verify ZIP and generate SHA-256
         run: python -X utf8 scripts/package_beta.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.ref == 'refs/tags/p8.2-basic'
+        if: github.ref == 'refs/tags/p8.3-basic'
         with:
-          name: windows-p8.2-basic
+          name: windows-p8.3-basic
           path: |
-            dist/release/FewerKeys-P8.2-Basic-Windows-x64.zip
+            dist/release/FewerKeys-P8.3-Basic-Windows-x64.zip
             dist/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 3
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/p8.2-basic'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/p8.3-basic'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -65,7 +65,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: windows-p8.2-basic
+          name: windows-p8.3-basic
       - name: Check the two release files
         run: sha256sum --check SHA256SUMS.txt
       - name: Publish Windows preview
@@ -73,20 +73,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create p8.2-basic --verify-tag --prerelease \
-            --title "FewerKeys · 随口写 · こえうち · P8.2 Basic · Windows x64" \
-            --notes-file - FewerKeys-P8.2-Basic-Windows-x64.zip SHA256SUMS.txt <<'NOTES'
-          **请在 Assets 下载 `FewerKeys-P8.2-Basic-Windows-x64.zip`**。升级前请在系统托盘退出旧版，解压到新目录，运行 `FewerKeys.exe`。可沿用已有模型，无需另装 Python。试用包未签名，请核对 `SHA256SUMS.txt`。
+          gh release create p8.3-basic --verify-tag --prerelease \
+            --title "FewerKeys · 随口写 · こえうち · P8.3 Basic · Windows x64" \
+            --notes-file - FewerKeys-P8.3-Basic-Windows-x64.zip SHA256SUMS.txt <<'NOTES'
+          **请在 Assets 下载 `FewerKeys-P8.3-Basic-Windows-x64.zip`**。升级前请在系统托盘退出旧版，解压到新目录，运行 `FewerKeys.exe`。可沿用已有模型，无需另装 Python。试用包未签名，请核对 `SHA256SUMS.txt`。
 
-          - 启动时按硬件推荐。标准智能用 Qwen3-ASR 0.6B + 4B，轻量听写可选 SenseVoice Small，首次下载约 172 MB。ZIP 不包含模型。
-          - 支持自定义快捷键和输入诊断。右 Alt 智能整理，右 Ctrl 原文，轻按同一个键开始和结束，Esc 取消。
-          - 金色叠层表示正在加载本地模型。录音首尾可能没录全时偶尔提醒，两类提示都可在设置中关闭。
-          - Basic 使用基础整理指令。桌面版在本机转写，选用个人 API 后会将待整理文字发给指定服务商。
+          - 语音识别就绪后可点「先用原文，后台继续」，用右 Ctrl 输入，或点「暂不下载」以后再装 AI 整理。
+          - 新增暂停、续传、自动重试和错误提示。下载时请求 Windows 暂缓自动睡眠，合盖或手动休眠仍可能中断。
+          - 仅 4B、7B、14B 文字模型支持从 Hugging Face 自动或手动换到 ModelScope。Qwen3-ASR 来自 Hugging Face，SenseVoice 和运行库来自 GitHub。
+          - ZIP 不含模型。可导入与模型库完全匹配的 5 种 GGUF（Qwen3-ASR 0.6B、1.7B 和上述 3 种文字模型）。缺少的运行库仍需联网下载。
+          - 右 Alt 智能整理，右 Ctrl 原文，Esc 取消。Basic 使用基础整理指令。桌面版在本机转写，选用个人 API 后会将待整理文字发给指定服务商。
           - [网页试用](https://localvoice.test53578325.chatgpt.site/)使用云服务。录音和识别原文经本站发到阿里云百炼北京接入点，百炼依法留存调用数据。请勿口述敏感信息，录音结束前可取消上传。
 
           [Code signing policy](https://github.com/FUJIE-Ohiro/FewerKeys/blob/main/docs/code-signing.md) · [Privacy and uninstall](https://github.com/FUJIE-Ohiro/FewerKeys/blob/main/docs/privacy.md) · [Installation help](https://localvoice.test53578325.chatgpt.site/install.html#windows)
 
-          **English** · Extract the Windows ZIP and run `FewerKeys.exe`. P8.2 adds hardware recommendations, optional CPU transcription with SenseVoice Small, and loading and timing hints. Existing models and settings are preserved. Change both dictation keys in Settings. Audio stays on your PC with the desktop app. The optional web trial sends audio and transcripts to Alibaba Cloud.
+          **English** · This Windows preview is unsigned. Check the ZIP against `SHA256SUMS.txt`, quit the old version from the tray, extract to a new folder and run `FewerKeys.exe`. Start dictating with Right Ctrl while the editor downloads. Downloads can pause, resume and retry. Closing the lid or sleeping manually may interrupt them. Only the 4B, 7B and 14B editors can switch from Hugging Face to ModelScope. Import accepts those three editors and Qwen3-ASR 0.6B and 1.7B in the exact GGUF versions listed in the README. Missing runtimes still download from GitHub. Desktop audio stays on your PC. The web trial sends audio and transcripts to Alibaba Cloud.
 
-          **日本語** · 既存のモデルと設定を引き継ぎます。PC に合わせた構成の提案、SenseVoice Small、モデル読み込みと録音のヒントを追加しました。Windows 版の ZIP をすべて展開し、`FewerKeys.exe` を起動してください。音声入力キーは設定で変更できます。PC 版は端末内で音声を認識します。Web 版では音声と原文を Alibaba Cloud に送信します。
+          **日本語** · この Windows 版は未署名です。`SHA256SUMS.txt` と ZIP を照合し、旧版をトレイから終了してから新しいフォルダーに展開し、`FewerKeys.exe` を起動してください。編集モデルの取得中も右 Ctrl で原文入力を始められます。取得は一時停止、再開、再試行ができます。ふたを閉じたり手動でスリープにしたりすると中断する場合があります。4B・7B・14B 編集モデルのみ Hugging Face から ModelScope へ切り替えられます。読み込みはこの 3 種と Qwen3-ASR 0.6B・1.7B の指定 GGUF に対応します。不足するランタイムは GitHub から取得します。PC 版は端末内で音声を認識します。Web 版では音声と原文を Alibaba Cloud に送信します。
           NOTES

@@ -22,6 +22,7 @@ from build_desktop import ensure_built
 from components import Cancelled, editor_bytes, install_model
 from config import HOME, MEMORY, MODEL_REPOS, ROOT
 from desktop_bridge import Desktop
+from download_job import Job
 from dictation import Dictation
 import plans
 from native_edit import refine
@@ -116,7 +117,6 @@ class Application:
     def __init__(self):
         self.commands = Queue()
         self.quit = threading.Event()
-        self.retry = threading.Event()
         self.panel = Desktop(self.receive)
         self.activity = Activity(DATA, MEMORY)
         self.edit_lock = threading.Lock()
@@ -131,7 +131,7 @@ class Application:
         if op == 'quit':
             self.quit.set()
         elif op == 'retry':
-            self.retry.set()
+            self.commands.put(dict(op='transfer', action='retry'))
         elif op != 'ready':
             if op == 'shortcutPick':
                 self.picking.set()  # gate the handoff to the worker as well
@@ -143,53 +143,116 @@ class Application:
         if self.accept_keys.is_set() and not self.picking.is_set():
             self.commands.put((time.monotonic(), key))
 
-    def progress(self, text, percent, error=False):
-        if self.stopped() or not self.panel.send(dict(op='setup', text=text, progress=percent, error=error)):
-            self.quit.set()
-            raise Cancelled()
+    job = None
+
+    def close_job(self):
+        if self.job:
+            self.job.close()
+
+    def install(self, job):
+        if job.speech and not job.can_use:
+            job.expected = job.speech
+            prepare(job, job.stop, job.speech)
+            job.checkpoint()
+            job.can_use = bool(job.initial and job.editor)
+        if job.editor:
+            job.expected = job.editor
+            install_model(job.editor, job, job.stop)
+            job.checkpoint()
+
+    def start_job(self, *, initial=False, speech=None, editor=None, activate=None, filename=None):
+        if self.job:
+            return self.job.redraw()
+        self.job = Job(self, initial, speech, editor, activate)
+        self.job.start(self.install, filename=filename)
+
+    def transfer(self, message, initial=False):
+        """Serialize completions with dictation. Never switch devices from the download thread."""
+        job = self.job
+        action = message.get('action')
+        if not job:
+            filename = message.get('path')
+            if (message.get('op') == 'transfer' and action == 'import'
+                    and isinstance(filename, str) and filename):
+                self.start_job(initial=initial, filename=filename)
+            return
+        if message.get('op') == 'transferDone':
+            if not job.finish(message, self.install):
+                return
+        else:
+            if action in ('skip', 'background'):
+                if not (initial and job.can_use and not job.pending):
+                    return
+                with job.lock:
+                    job.initial = False
+                job.control(action, message, self.install)
+                if action == 'skip' and not job.worker:
+                    self.job = None
+                    self.panel.send(dict(op='transfer', phase='cancelled', initial=True))
+                return (job.speech, 'raw')
+            job.control(action, message, self.install)
+            if action != 'cancel' or job.worker:
+                return
+            job.stop.set()
+        self.job = None
+        cancelled = job.stop.is_set()
+        self.panel.send(dict(op='transfer', phase='cancelled' if cancelled else 'completed',
+                             initial=initial, importing=job.standalone))
+        if initial:
+            if cancelled or job.standalone:
+                return 'welcome'
+            return (job.speech, job.activate['editor'])
+        session = self.session
+        if cancelled:
+            return
+        session.refresh()
+        if job.activate and not self.voice.recording and not session.pending:
+            op = job.activate['op']
+            if ((op == 'speech' and not speech_state(session.speech_size)['installed'][job.speech])
+                    or (job.editor and not session.installed.get(job.editor))
+                    or (op == 'plan' and not speech_state(session.speech_size)['installed'][job.activate['speech']])):
+                self.panel.send(session.state('未找到模型或运行库。请检查本地安装。'))
+            else:
+                self.configure(job.activate)
+        else:
+            self.panel.send(session.state())
 
     def provision(self):
         """No network request until the user chooses a setup plan."""
         if ready() and (DATA / 'onboarded.json').exists() and '--wizard' not in sys.argv:
             return False
-        session = NativeSession()
-        state = session.state()
-        state.update(op='welcome', cached=ready())
-        self.panel.send(state)
+        state = None
         while not self.stopped():
+            if state is None:
+                state = dict(NativeSession().state(), op='welcome', cached=ready())
+                self.panel.send(state)
             try:
                 plan = self.commands.get(timeout=.25)
             except Empty:
                 continue
-            if isinstance(plan, dict) and plan.get('op') == 'delivery':
+            if not isinstance(plan, dict):
+                continue
+            if plan.get('op') == 'delivery':
                 self.initial_paste = plan.get('paste') is True
-            if not isinstance(plan, dict) or plan.get('op') != 'plan':
-                continue
-            if plan.get('keep') and ready():
-                write_json(DATA / 'onboarded.json', {'version': 1})
-                return False
-            speech, editor = plan.get('speech'), plan.get('editor')
-            if not valid_plan(state, speech, editor):
-                continue
-            while not self.stopped():
-                self.retry.clear()
-                try:
-                    prepare(self.progress, self.quit, speech)
-                    if editor not in ('api', 'raw') and not state['installed'].get(editor):
-                        install_model(editor, self.progress, self.quit)
-                    if self.stopped():
-                        raise Cancelled()
+            elif plan.get('op') in ('transfer', 'transferDone'):
+                result = self.transfer(plan, initial=True)
+                if result == 'welcome':
+                    state = None
+                elif result:
+                    speech, editor = result
                     write_json(DATA / 'native-speech.json', {'size': speech})
                     write_json(DATA / 'native-editor.json', {'local': 'raw' if editor == 'api' else editor})
                     write_json(DATA / 'onboarded.json', {'version': 1})
                     return editor == 'api'
-                except Cancelled:
-                    raise
-                except Exception as exc:
-                    note = str(exc) if isinstance(exc, RuntimeError) else '组件准备失败，请检查网络和可用空间。'
-                    self.progress(note, -1, True)
-                    while not self.stopped() and not self.retry.wait(.25):
-                        pass
+            elif plan.get('op') == 'plan' and not self.job:
+                if plan.get('keep') and ready():
+                    write_json(DATA / 'onboarded.json', {'version': 1})
+                    return False
+                speech, editor = plan.get('speech'), plan.get('editor')
+                if valid_plan(state, speech, editor):
+                    missing = editor in MODEL_REPOS and not state['installed'].get(editor)
+                    self.start_job(initial=True, speech=speech, editor=editor if missing else None,
+                                   activate=dict(op='plan', speech=speech, editor=editor))
 
     def reedit(self, message):
         # Reuse recognised text only. An explicit API confirmation is bound
@@ -268,15 +331,13 @@ class Application:
         state = session.state()
         if editor == 'api' or not valid_plan(state, speech, editor):
             return send(session.state('请重新检测已安装的模型。'))
+        need_speech = not state['speech']['installed'][speech]
+        need_editor = editor != 'raw' and not state['installed'][editor]
+        if need_speech or need_editor:
+            return self.start_job(speech=speech if need_speech else None,
+                                  editor=editor if need_editor else None,
+                                  activate=dict(op='plan', speech=speech, editor=editor))
         send(session.state(busy=True))
-        if not state['speech']['installed'][speech]:
-            prepare(self.progress, self.quit, speech)
-        if self.stopped():
-            return
-        if editor != 'raw' and not state['installed'][editor]:
-            install_model(editor, self.progress, self.quit)
-        if self.stopped():
-            return
         target = local_editor(editor)
         if editor != 'raw' and not target.available:
             return send(session.state('未找到模型或运行库。请检查本地安装。'))
@@ -293,6 +354,10 @@ class Application:
         return send(session.state(note or warning))
 
     def configure(self, message):
+        if message.get('op') in ('transfer', 'transferDone'):
+            return self.transfer(message)
+        if self.job and message.get('op') in ('speech', 'local', 'plan', 'download', 'downloadSpeech', 'confirm'):
+            return self.job.redraw()
         send = self.panel.send
         if message.get('op') == 'shortcutPick':
             return self.pick_shortcut(message)
@@ -321,13 +386,11 @@ class Application:
             size = message.get('size')
             if not valid_plan(self.session.state(), size, self.session.current.size):
                 return send(self.session.state('请重新检测已安装的语音模型。'))
-            send(self.session.state(busy=True))
             if message['op'] == 'downloadSpeech':
                 if size not in speech_state(self.session.speech_size)['downloads']:
                     return send(self.session.state('请重新检测已安装的语音模型。'))
-                prepare(self.progress, self.quit, size)
-                if self.stopped():
-                    return
+                return self.start_job(speech=size, activate=dict(op='speech', size=size))
+            send(self.session.state(busy=True))
             if self.session.process is not None and size != self.session.speech_size:
                 self.session.close()
             note = switch_speech(self.voice.speech, size)
@@ -342,10 +405,7 @@ class Application:
             if size not in self.session.state()['downloads']:
                 send(self.session.state('请重新检测已安装的模型。'))
                 return
-            install_model(size, self.progress, self.quit)
-            if self.stopped():
-                return
-            message = dict(op='local', size=size)
+            return self.start_job(editor=size, activate=dict(op='local', size=size))
         if message.get('op') in ('confirm', 'local'):
             self.session.grant = secrets.token_hex(16)
         self.session.handle(message, self, send, lambda: None)
@@ -395,6 +455,7 @@ class Application:
     def run(self):
         with contextlib.ExitStack() as stack:
             stack.callback(self.panel.close)
+            stack.callback(self.close_job)
             self.panel.show()
             if not self.panel.ready.wait(15):
                 raise RuntimeError('无法打开随口写窗口。')
@@ -420,6 +481,8 @@ class Application:
             # Avoid allocating another large model just by opening the B window.
             # Only start an editor when the current memory budget allows it.
             if self.panel.send(dict(self.session.state(shortcut_note), cloud=bool(cloud))):
+                if self.job:
+                    self.job.redraw()
                 self.listen()
 
 

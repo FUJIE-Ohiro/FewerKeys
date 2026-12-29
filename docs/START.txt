@@ -1,11 +1,16 @@
-FewerKeys · 随口写 · こえうち · P8.2 Basic  ·  Windows x64
+FewerKeys · 随口写 · こえうち · P8.3 Basic  ·  Windows x64
 简体中文   /   English   /   日本語
 
 简体中文
+本版未签名。请先用发布页的 SHA256SUMS.txt 核对 ZIP。
 升级前请在系统托盘退出旧版。将 ZIP 全部解压到新目录，保留 _internal 文件夹。
 打开 FewerKeys.exe。
 无需安装 Python。首次打开选择简体中文，再根据硬件推荐选择模式。
 第一次使用，确认推荐卡上的组合和下载量，点「下载并开始使用」。只会获取缺少的组件。
+语音识别就绪后可点「先用原文，后台继续」，用右 Ctrl 输入。稍后再装文字模型可选「暂不下载」。
+下载时会请求系统暂缓自动睡眠。合盖或手动休眠仍可能中断。可暂停、继续下载，失败后点「重试」。服务器不支持续传时可能从头下载。
+4B、7B、14B 文字模型可从 Hugging Face 自动或手动切换到 ModelScope。Qwen3-ASR 来自 Hugging Face，SenseVoice 和运行库来自 GitHub。
+「导入本地模型」只接受与模型库大小和 SHA-256 一致的 5 种 GGUF（Qwen3-ASR 0.6B、1.7B 和上述 3 个文字模型）。缺少的运行库仍需联网下载。
 标准智能用 Qwen3-ASR 0.6B 识别，Qwen3 4B 整理。省显存智能把识别交给 CPU 上的 SenseVoice Small，仍用 4B 整理。
 轻量听写只用 SenseVoice 转文字。机器配置充足时也可手动选更大的 1.7B 识别模型。
 打开「模型与服务 → 其他组合」可随时换一套。想单独换模型或接入 API，展开「模型库与个人 API」。
@@ -26,10 +31,18 @@ Windows 接收请求后仍需确认目标应用里是否出现文字，避免重
 可在“设置”里关闭或调整。关闭主窗口会留在托盘，右键托盘图标可退出。
 
 English
+This build is unsigned. Check the ZIP against SHA256SUMS.txt from the release page.
 Quit older versions from the system tray. Extract the entire ZIP into a new folder.
 Keep _internal beside FewerKeys.exe.
 Run FewerKeys.exe. Python is included. Choose English on the first screen.
 Check the recommendation and download size. Only missing files are downloaded after you choose a setup.
+Once speech is ready, select Dictate now, download in background or Skip for now. Use Right Ctrl for verbatim input.
+Downloads request a temporary hold on automatic sleep. Closing the lid or putting the PC to sleep may still interrupt them.
+Use Pause, Resume or Retry. A server without resume support may require a fresh download.
+Only the 4B, 7B and 14B editors can switch from Hugging Face to ModelScope automatically or manually.
+Qwen3-ASR uses Hugging Face. SenseVoice and runtimes use GitHub.
+Import model checks file size and SHA-256 for five supported GGUF files (Qwen3-ASR 0.6B and 1.7B plus the three editors).
+You still need internet access to download missing runtimes.
 Standard AI uses Qwen3-ASR 0.6B and Qwen3 4B. Low-VRAM AI uses SenseVoice Small on the CPU with the same editor.
 Light dictation runs SenseVoice without editing. A larger 1.7B speech model is optional.
 Open Models and services to switch setups. Expand Model library and your API to choose individual models or configure an API.
@@ -55,10 +68,18 @@ is saved. Adjust retention or turn it off in Settings. Closing the main window
 keeps the app running. Right-click the tray icon and choose Quit to stop it.
 
 日本語
+この版は未署名です。配布ページの SHA256SUMS.txt と ZIP を照合してください。
 旧版はタスクトレイから終了します。ZIP を新しいフォルダーにすべて展開してください。
 _internal フォルダーは移動しないでください。
 FewerKeys.exe を開き、最初に日本語を選びます。Python のインストールは不要です。
 推奨構成とダウンロード量を確認してから開始します。不足分だけを取得します。
+音声認識の準備ができたら「原文入力を始め、取得を続ける」または「今はスキップ」を選び、右 Ctrl で入力できます。
+取得中は自動スリープの抑制を要求します。ふたを閉じたり手動でスリープにしたりすると中断する場合があります。
+一時停止、再開、再試行ができます。配信元が途中再開に対応していないと、最初から取得する場合があります。
+4B・7B・14B の編集モデルのみ、Hugging Face から ModelScope に自動または手動で切り替えられます。
+Qwen3-ASR は Hugging Face、SenseVoice とランタイムは GitHub から取得します。
+「モデルを読み込む」は Qwen3-ASR 0.6B・1.7B と上記の編集モデル 3 種の計 5 種に対応し、GGUF のサイズと SHA-256 を照合します。
+不足するランタイムの取得にはネット接続が必要です。
 標準 AI は Qwen3-ASR 0.6B と Qwen3 4B を使います。省 VRAM では音声認識に CPU 版 SenseVoice Small を使います。
 軽量入力は SenseVoice で文字起こしのみ行います。大きい 1.7B 音声モデルにも変更できます。
 「モデルとサービス」で構成を切り替えられます。モデルライブラリで個別のモデルや自分の API を選択できます。

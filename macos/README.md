@@ -1,6 +1,6 @@
 # FewerKeys · Mac Preview 1
 
-[Download on GitHub](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Windows](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [English](#english) · [日本語](#日本語)
+[Download on GitHub](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Windows](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [English](#english) · [日本語](#日本語)
 
 支持 **Apple 芯片（M1 及以后）与 macOS 14 或更新版本**。Intel Mac、iPhone 和 iPad 暂不支持。Mac 版独立运行，无需安装 Python、Handy 或其他模型管理器。麦克风和跨应用输入仍需要真实设备试用反馈。
 

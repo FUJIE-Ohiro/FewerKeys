@@ -4,13 +4,13 @@
 
 在微信、邮件或文档里直接说话。Windows 和 Mac 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
 
-**[下载 Mac 预览版 · Apple 芯片](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1)**　**[下载 Windows x64 · P8.2 Basic](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
+**[下载 Mac 预览版 · Apple 芯片](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1)**　**[下载 Windows x64 · P8.3 Basic](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
 **下载后打不开？** [Windows 安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#windows) · [Mac 安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac) · [Code signing policy](docs/code-signing.md) · [隐私与卸载](docs/privacy.md)
 
-图解页可在浏览器内核对 ZIP，无需上传。Windows P8.2 Basic 尚未签名，Mac Preview 1 未经 Apple 公证。校验值不匹配、文件损坏、恶意软件告警或设备管理策略阻止时请停止安装。
+图解页可在浏览器内核对 ZIP，无需上传。Windows P8.3 Basic 尚未签名，Mac Preview 1 未经 Apple 公证。校验值不匹配、文件损坏、恶意软件告警或设备管理策略阻止时请停止安装。
 
 ## 先选声音和文字在哪里处理
 
@@ -32,11 +32,35 @@
 
 ## Windows 下载与升级
 
-1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic)的 **Assets** 中选择 `FewerKeys-P8.2-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p8.2-basic/FewerKeys-P8.2-Basic-Windows-x64.zip)。
+1. 在[发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic)的 **Assets** 中选择 `FewerKeys-P8.3-Basic-Windows-x64.zip`。试用包未签名，请对照同页的 `SHA256SUMS.txt` 核验。也可以[直接下载 ZIP](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/p8.3-basic/FewerKeys-P8.3-Basic-Windows-x64.zip)。
 2. 完整解压，保留 `_internal` 文件夹，双击 `FewerKeys.exe`。无需另外安装 Python、Handy 或 LM Studio。
-3. 选择简体中文、English 或日本語，按硬件推荐选择模式。确认后才会从 GitHub 和 Hugging Face 下载缺少的组件。ZIP 不含模型。
+3. 选择简体中文、English 或日本語，按硬件推荐选择模式。ZIP 不含模型。确认后才会从 GitHub、Hugging Face 或 ModelScope 下载缺少的组件。
 
 **从旧版升级**　右键系统托盘图标选「退出」，再将新包解压到单独目录。可沿用已有模型，建议先保留旧版目录以便回退。只点主窗口的 × 会让程序在托盘继续运行。
+
+### 下载慢或中断了怎么办？
+
+- **先开始听写**　首次安装时，语音识别就绪后可点「先用原文，后台继续」，用右 Ctrl 输入。想以后再装 AI 整理，可点「暂不下载」。
+- **暂停和续传**　下载时可查看速度和剩余时间。程序会对临时网络故障自动重试。也可点「暂停」，再点「继续下载」。服务器不支持续传或文件校验失败时，可能需要重新下载该文件。
+- **换源**　4B、7B、14B 文字模型默认先用 Hugging Face，失败时可自动切到 ModelScope，也可在「下载源」手动选择。Qwen3-ASR 只从 Hugging Face 下载，SenseVoice 和运行库只从 GitHub 下载。
+- **避免中断**　下载时可最小化窗口。程序会请求 Windows 暂缓自动睡眠，合盖、手动休眠或系统电源策略仍可能中断下载。唤醒后若未恢复，请点「重试」。
+
+<details>
+<summary>已有模型文件？查看「导入本地模型」支持的 5 个 GGUF</summary>
+
+从另一台电脑复制模型时，请选用下列版本。暂停下载或下载失败时，选择与当前任务匹配的文件。程序会核对文件大小和 SHA-256。导入会保留原文件，请预留副本空间。缺少的运行库仍需联网下载。
+
+| 用途 | 支持的文件（点击从 Hugging Face 下载） |
+| --- | --- |
+| 语音识别 | [Qwen3-ASR-0.6B-Q8_0.gguf](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/7e7c69a577fa2725dfedbe34b5e999336e30a19b/Qwen3-ASR-0.6B-Q8_0.gguf) |
+| 语音识别 | [Qwen3-ASR-1.7B-Q8_0.gguf](https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/92282af1610a2db19d66f2bef1e260f5deca782d/Qwen3-ASR-1.7B-Q8_0.gguf) |
+| 文字整理 | [Qwen3-4B-Instruct-2507-Q4_K_M.gguf](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf) |
+| 文字整理 | [Qwen2.5-7B-Instruct-Q4_K_M.gguf](https://huggingface.co/lmstudio-community/Qwen2.5-7B-Instruct-GGUF/resolve/a8bb3906b78b3009770d7ae7d116be2ea892802d/Qwen2.5-7B-Instruct-Q4_K_M.gguf) |
+| 文字整理 | [Qwen3-14B-Q4_K_M.gguf](https://huggingface.co/lmstudio-community/Qwen3-14B-GGUF/resolve/0e50c01ee999871cc2b0021a02bbd9ee3379507a/Qwen3-14B-Q4_K_M.gguf) |
+
+</details>
+
+### 选择模式
 
 | 桌面模式 | 用途 | 首次下载估算 |
 | --- | --- | --- |
@@ -80,11 +104,13 @@
 
 FewerKeys is an offline dictation app for Windows and Apple silicon Macs.
 
-[Mac preview · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Setup and limitations](macos/README.md#english) · [Download P8.2 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+[Mac preview · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Setup and limitations](macos/README.md#english) · [Download P8.3 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
 
 **Mac preview** · Extract the ZIP and drag FewerKeys.app to Applications. This build is not notarized. Option + Space for raw text, add Shift for local AI editing.
 
-**Windows** · New in P8.2 Basic · Hardware-based recommendations, optional SenseVoice Small for CPU dictation, a local model loading indicator and occasional timing hints. Both hints can be disabled in Settings.
+**Windows P8.3 Basic** · This preview is unsigned. Check the ZIP against `SHA256SUMS.txt`. Once speech recognition is ready, choose **Dictate now, download in background** or **Skip for now** to start without the AI editor.
+
+Downloads can pause, resume and retry. Windows may still sleep if you close the lid, request sleep or have a managed power policy. Only the 4B, 7B and 14B editors can switch between Hugging Face and ModelScope. Qwen3-ASR uses Hugging Face. SenseVoice and runtimes use GitHub. **Import model** accepts only the five matching GGUF files listed above. Missing runtimes still need an internet connection.
 
 Under **Assets**, choose the Windows ZIP. Quit any previous version from the system tray, extract the entire archive to a new folder and start `FewerKeys.exe`. Choose English, then select your models. Python is included. Both transcription and editing can run offline. If you use your own API, only the text to edit goes to your provider.
 
@@ -98,11 +124,13 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 
 FewerKeys（こえうち）は、Windows と Apple シリコン搭載 Mac に対応したオフライン音声入力アプリです。
 
-[Mac プレビュー版 · Apple シリコン、macOS 14 以降](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [使い方と制限](macos/README.md#日本語) · [Windows x64 版 P8.2 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+[Mac プレビュー版 · Apple シリコン、macOS 14 以降](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [使い方と制限](macos/README.md#日本語) · [Windows x64 版 P8.3 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
 
 **Mac プレビュー版** · ZIP を展開し、FewerKeys.app を「アプリケーション」に移動します。Apple の公証は未取得です。⌥ スペースで原文、⌥ ⇧ スペースで AI 編集を使えます。
 
-**Windows 版** · P8.2 Basic では PC に合わせた推奨構成、CPU で動く SenseVoice Small、モデル読み込み表示、録音の冒頭と末尾のヒントを追加しました。各ヒントは設定でオフにできます。
+**Windows 版 P8.3 Basic** · 未署名のため、ZIP を `SHA256SUMS.txt` と照合してください。音声認識の準備ができたら「原文入力を始め、取得を続ける」または「今はスキップ」で、AI 編集の準備を待たずに使えます。
+
+ダウンロードは一時停止、再開、再試行ができます。自動スリープの抑制中も、ふたを閉じたり手動でスリープにしたりすると中断することがあります。4B・7B・14B の編集モデルのみ Hugging Face と ModelScope を切り替えられます。Qwen3-ASR は Hugging Face、SenseVoice とランタイムは GitHub から取得します。「モデルを読み込む」は上記の 5 種類と完全に一致する GGUF のみに対応します。不足するランタイムの取得にはネット接続が必要です。
 
 **Assets** の Windows 版 ZIP を選びます。旧版はタスクトレイから終了し、新しいフォルダーにすべて展開して `FewerKeys.exe` を起動してください。日本語を選んでモデルを取得すると、音声認識と文章整理をオフラインで使えます。Python の追加インストールは不要です。自分の API を使う場合、指定した事業者に送るのは整理する文章だけです。
 

@@ -4,7 +4,8 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, ANY
+from queue import Queue
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'Windows B')
@@ -29,8 +30,13 @@ class PanelTransitions(unittest.TestCase):
         app = self.app = native.Application.__new__(native.Application)
         app.voice, app.panel, app.quit = Mock(recording=None), Mock(), Mock()
         app.activity = Mock()
+        app.commands = Queue()
+        self.addCleanup(app.close_job)
         app.stopped = Mock(return_value=False)
         app.session = native.NativeSession()
+
+    def finish(self):
+        self.app.configure(self.app.commands.get(timeout=5))
 
     def test_panel_names_right_modifiers(self):
         state = self.app.session.state()
@@ -46,23 +52,23 @@ class PanelTransitions(unittest.TestCase):
                  patch('native_app.prepare') as prepare, patch('native_app.install_model') as fetch, \
                  patch('session.Editor.available', False), \
                  patch('session.offers', return_value={'4b': '3 GB', '7b': '5 GB'}):
-                self.app.retry = Mock()
-                self.app.commands = Mock()
-                self.app.commands.get.side_effect = [dict(op='delivery', paste=True),
-                    dict(op='plan', speech='2b', editor='14b'),
-                    dict(op='plan', speech=speech, editor=choice)]
+                self.app.commands.put(dict(op='delivery', paste=True))
+                self.app.commands.put(dict(op='plan', speech='2b', editor='14b'))
+                self.app.commands.put(dict(op='plan', speech=speech, editor=choice))
                 def check_start(frame):
+                    if frame['op'] == 'transfer':
+                        return
                     self.assertEqual(frame['op'], 'welcome')
                     prepare.assert_not_called()
                     fetch.assert_not_called()
                 self.app.panel.send.side_effect = check_start
                 self.assertEqual(self.app.provision(), choice == 'api')
                 self.assertTrue(self.app.initial_paste)
-                prepare.assert_called_once_with(self.app.progress, self.app.quit, speech)
+                prepare.assert_called_once_with(ANY, ANY, speech)
                 if saved == 'raw':
                     fetch.assert_not_called()
                 else:
-                    fetch.assert_called_once_with(saved, self.app.progress, self.app.quit)
+                    fetch.assert_called_once_with(saved, ANY, ANY)
                 self.assertEqual(json.loads((self.folder/'native-editor.json').read_text())['local'], saved)
                 self.assertEqual(json.loads((self.folder/'native-speech.json').read_text())['size'], speech)
 
@@ -169,14 +175,14 @@ class PanelTransitions(unittest.TestCase):
 
     def test_setup_failure_does_not_mark_complete_or_replace_previous_preferences(self):
         app = self.start_raw()
-        app.commands, app.retry = Mock(), Mock()
-        app.commands.get.side_effect = [self.plan]
+        app.commands.put(self.plan)
         self.fetch.side_effect = RuntimeError('download failed')
-        # Simulate the user closing the wizard at the retry prompt.
-        app.retry.wait.side_effect = lambda timeout: setattr(app.stopped, 'return_value', True)
+        def on_frame(frame):
+            if frame.get('phase') == 'error':
+                app.stopped.return_value = True
+        app.panel.send.side_effect = on_frame
         app.provision()
-        self.assertTrue(app.panel.send.call_args.args[0]['error'])
-        app.retry.wait.assert_called_once()
+        self.assertEqual(app.panel.send.call_args.args[0]['phase'], 'error')
         self.assertFalse((self.folder / 'onboarded.json').exists())
         self.assert_kept_profile()
 
@@ -197,12 +203,97 @@ class PanelTransitions(unittest.TestCase):
         app.voice.speech.switch.assert_not_called()
         self.assertEqual(app.session.current.size, 'raw')
 
+    def test_setup_editor_failed_can_skip_and_remember_raw(self):
+        app = self.start_raw()
+        app.commands.put(self.plan)
+        self.fetch.side_effect = RuntimeError('offline')
+        def skip(frame):
+            if frame.get('phase') == 'error':
+                self.assertTrue(frame['canUse'])
+                app.commands.put(dict(op='transfer', action='skip'))
+        app.panel.send.side_effect = skip
+        self.assertFalse(app.provision())
+        self.assertIsNone(app.job)
+        self.assertTrue((self.folder / 'onboarded.json').is_file())
+        self.assertEqual(self.native.NativeSession().current.size, 'raw')
+        self.assertEqual(self.native.NativeSession().speech_size, 'sense')
+
+    def test_background_resumes_and_does_not_switch_during_recording(self):
+        app = self.start_raw()
+        app.commands.put(self.plan)
+        def prepare_editor(size, report, stop):
+            report.detail(dict(phase='downloading', hasMirror=True, label='Qwen'))
+            for _ in range(100):
+                if not report.initial:
+                    self.editors.add(size)
+                    return
+                if stop.wait(.02):
+                    return
+            raise RuntimeError('did not background')
+        self.fetch.side_effect = prepare_editor
+        def switch(frame):
+            if frame.get('phase') == 'downloading':
+                app.commands.put(dict(op='transfer', action='background'))
+        app.panel.send.side_effect = switch
+        self.assertFalse(app.provision())
+        app.session = self.native.NativeSession()
+        app.voice.recording = object()
+        self.finish()
+        self.assertTrue(app.session.installed['4b'])
+        self.assertEqual(app.session.current.size, 'raw')
+        app.voice.settle.assert_not_called()
+        app.voice.speech.switch.assert_not_called()
+
+    def test_cancel_setup_reopens_choices_without_onboarding(self):
+        app = self.start_raw()
+        app.commands.put(self.plan)
+        self.prepare.side_effect = RuntimeError('no ASR')
+        def cancel(frame):
+            if frame.get('phase') == 'error':
+                self.assertFalse(frame['canUse'])
+                app.commands.put(dict(op='transfer', action='cancel'))
+            if frame['op'] == 'welcome' and self.prepare.called:
+                app.stopped.return_value = True
+        app.panel.send.side_effect = cancel
+        app.provision()
+        self.assertIsNone(app.job)
+        self.assertFalse((self.folder / 'onboarded.json').exists())
+        self.assert_kept_profile()
+
+    def test_failed_import_preserves_retry_and_source_change(self):
+        app = self.start_raw()
+        def failure(size, report, stop):
+            report.detail(dict(phase='error', label='Qwen', hasMirror=True, code='CONNECT'))
+            raise RuntimeError('offline')
+        self.fetch.side_effect = failure
+        app.configure(self.plan)
+        self.finish()
+        app.configure(dict(op='transfer', action='import', path='wrong.bin'))
+        self.finish()
+        frame = app.panel.send.call_args.args[0]
+        self.assertEqual((frame['code'], frame['label'], frame['importing']), ('IMPORT', 'Qwen', False))
+        app.configure(dict(op='transfer', action='source', source='alternate'))
+        self.finish()
+        self.assertEqual(self.fetch.call_args.args[2].source, 'alternate')
+        self.assert_kept_profile()
+        app.configure(dict(op='transfer', action='cancel'))
+        self.assertIsNone(app.job)
+
+    def test_untrusted_done_frame_cannot_switch_active_model(self):
+        app = self.start_raw()
+        app.configure(self.plan)
+        app.configure(dict(op='transferDone', job=True))
+        self.assert_kept_profile()
+        self.finish()
+        self.assertEqual(app.session.current.size, '4b')
+
     def test_failed_download_keeps_running_api_and_local_profile(self):
         app = self.start_raw()
         app.session.current = api = Mock(size='api', host='example.invalid', process=None)
         self.fetch.side_effect = RuntimeError('download failed')
-        with self.assertRaisesRegex(RuntimeError, 'download failed'):
-            app.configure(self.plan)
+        app.configure(self.plan)
+        self.finish()
+        self.assertEqual(app.panel.send.call_args.args[0]['text'], 'download failed')
         self.prepare.assert_called_once()
         self.fetch.assert_called_once()
         app.voice.speech.switch.assert_not_called()
@@ -225,6 +316,7 @@ class PanelTransitions(unittest.TestCase):
         app = self.start_raw()
         self.fetch.side_effect = None  # A download returned without installing the editor.
         app.configure(self.plan)
+        self.finish()
         app.voice.speech.switch.assert_not_called()
         self.assert_kept_profile()
         self.editors.add('4b')
@@ -239,14 +331,15 @@ class PanelTransitions(unittest.TestCase):
         app = self.start_raw()
         self.assertEqual(app.session.state()['plans']['recommended'], 'eco')
         app.configure(self.plan)
+        self.finish()
         self.assertNotEqual(app.session.grant, self.grant)
         state = app.panel.send.call_args.args[0]
         self.assertEqual((state['speech']['size'], state['size']), ('sense', '4b'))
         self.assertEqual(next(p['mb'] for p in state['plans']['items'] if p['id'] == 'eco'), 0)
         self.assertFalse(state['busy'])
         app.configure(self.plan)
-        self.prepare.assert_called_once_with(app.progress, app.quit, 'sense')
-        self.fetch.assert_called_once_with('4b', app.progress, app.quit)
+        self.prepare.assert_called_once_with(ANY, ANY, 'sense')
+        self.fetch.assert_called_once_with('4b', ANY, ANY)
         self.assertEqual(json.loads((self.folder / 'native-speech.json').read_text()), {'size': 'sense'})
         self.assertEqual(json.loads((self.folder / 'native-editor.json').read_text()), {'local': '4b'})
         restart = self.native.NativeSession()
@@ -264,7 +357,8 @@ class PanelTransitions(unittest.TestCase):
     def test_switch_to_transcript_does_not_download_editor(self):
         app = self.start_raw()
         app.configure(dict(self.plan, editor='raw'))
-        self.prepare.assert_called_once_with(app.progress, app.quit, 'sense')
+        self.finish()
+        self.prepare.assert_called_once_with(ANY, ANY, 'sense')
         self.fetch.assert_not_called()
         restart = self.native.NativeSession()
         self.assertEqual((restart.speech_size, restart.current.size), ('sense', 'raw'))

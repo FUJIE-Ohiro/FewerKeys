@@ -138,7 +138,7 @@ internal sealed partial class Panel
             return;
         }
         if(amount=="0 MB") {
-            Busy(L.T("正在准备模型…"));
+            Get<StackPanel>("Controls").IsEnabled=false;
             Send(new { op = speech ? "downloadSpeech" : "download", size = target });
             return;
         }
@@ -147,7 +147,7 @@ internal sealed partial class Panel
                       + (speech ? L.T("语音识别") : L.T("文字整理")) + L.T("模型。");
         if(speech && size=="api")prompt+=P("\n本次 API 设置保持不变。","\nYour current API stays connected.","\n現在の API は引き続き有効です。");
         if (!Ask(prompt)) return;
-        Progress(L.T("正在准备下载 ") + title + "…", -1, false);
+        Get<StackPanel>("Controls").IsEnabled=false;
         Send(new { op = speech ? "downloadSpeech" : "download", size = target });
     }
 
@@ -166,6 +166,8 @@ internal sealed partial class Panel
 
     void Progress(string message, int percent, bool error)
     {
+        Get<StackPanel>("SetupLegacy").Visibility=Visibility.Visible;
+        Get<StackPanel>("SetupTransfers").Visibility=Visibility.Collapsed;
         if (!setup) SetSetup(true);
         Label("SetupTitle").Text = error ? L.T("准备未完成") : (size.Length == 0 ? L.T("准备本地听写") : L.T("准备本地模型"));
         setupMessage=message; setupPercent=percent; setupError=error;
@@ -281,7 +283,9 @@ internal sealed partial class Panel
         Button("Preferences").Content=settingsOpen?P("返回听写","Back","戻る"):P("设置","Settings","設定");
         if (setup)
         {
+            if(transfer!=null && transfer.Initial)EndTransfer();
             SetSetup(false);
+            Get<ScrollViewer>("MainBody").ScrollToTop();
             Get<TextBox>("Pad").Focus();
         }
         downloads = state.ContainsKey("downloads") ? (state["downloads"] as Map ?? new Map()) : new Map();
@@ -349,7 +353,7 @@ internal sealed partial class Panel
         Button("Apply").Content = api ? L.T("更换 API") : L.T("启用 API");
         Label("Note").Text = L.T(state["note"].ToString());
         Label("Note").Visibility = Visible(Label("Note").Text.Length > 0);
-        Get<StackPanel>("Controls").IsEnabled = !busy;
+        Get<StackPanel>("Controls").IsEnabled = !busy && transfer==null;
         if (busy)
         {
             Busy(api ? L.T("正在切换服务…") : L.T("正在准备模型…"));
@@ -675,7 +679,15 @@ internal sealed partial class Panel
         switch ((string)data["op"])
         {
             case "shortcutPicked": if(shortcutFeedback!=null)shortcutFeedback(data); break;
-            case "welcome": Welcome(data);break;
+            case "welcome":
+                if(setup) {
+                    EndTransfer();
+                    SetSetup(false);
+                    Welcome(data);
+                    Plans(data);
+                } else Welcome(data);
+                break;
+            case "transfer": Transfer(data);break;
             case "rewrite": Rewritten(data); break;
             case "show":
                 window.Show();

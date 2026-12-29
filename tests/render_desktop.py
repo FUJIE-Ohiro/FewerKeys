@@ -27,6 +27,9 @@ def main():
     subprocess.run([build_desktop.ensure_built(), ROOT / 'src/desktop/Window.xaml', '--render', output],
                    input=json.dumps(state).encode('utf-8') + b'\n', check=True, timeout=20)
     for lang in ('zh', 'en', 'ja'):
+        for panel in ('transfer', 'transfer-error', 'transfer-paused'):
+            if (output / f'{panel}-{lang}.png').stat().st_size < 500:
+                raise ValueError('Missing transfer preview')
         for kind in ('loadingSpeech', 'loadingText', 'start', 'end', 'both'):
             if (output / f'hint-{kind}-{lang}.png').stat().st_size < 500:
                 raise ValueError('Missing hint preview')

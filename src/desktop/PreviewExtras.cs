@@ -216,6 +216,27 @@ internal sealed partial class Panel
                     Plans(PreviewModels(fixture,false,0));save("light-zh");
                 }
                 FinishPlan();Progress("正在下载 语音识别模型 0.6B（0.85 GB）",42,false);save("progress-"+id);
+                var job=new Map {
+                    {"op","transfer"},{"initial",true},{"phase","downloading"},{"canUse",true},
+                    {"label","Qwen3-4B-Instruct-2507"},{"done",1432000000},{"total",2497281120L},
+                    {"speed",2516000},{"eta",424},{"hasMirror",true},{"mode","auto"},{"source","primary"}
+                };
+                Receive(job);save("transfer-"+id);
+                var firstCard=transfer.Card;
+                job["phase"]="error";job["code"]="TIMEOUT";
+                Receive(job);save("transfer-error-"+id);
+                if(!setup || !transfer.Initial || transfer.Card!=firstCard || Get<StackPanel>("SetupTransfers").Children.Count!=1)
+                    throw new InvalidOperationException("Setup transfer");
+                job["initial"]=false;job["phase"]="paused";job["code"]="";
+                Receive(job);
+                if(!setup)throw new InvalidOperationException("Wait for the main state before leaving setup");
+                Update(main);save("transfer-paused-"+id);
+                if(setup || transfer==null || transfer.Initial || Get<StackPanel>("Controls").IsEnabled ||
+                   !Get<TextBox>("Pad").IsEnabled || Get<StackPanel>("MainTransfers").Children.Count!=1)
+                    throw new InvalidOperationException("Background transfer disabled dictation");
+                job["phase"]="cancelled";Receive(job);
+                if(transfer!=null || !Get<StackPanel>("Controls").IsEnabled)
+                    throw new InvalidOperationException("Release the model controls");
                 if(!L.T("正在解包 SenseVoice CPU").Contains("SenseVoice") ||
                    !L.T("SenseVoice 加载失败，请检查模型和可用内存。").Contains("SenseVoice"))
                     throw new InvalidOperationException("SenseVoice status");

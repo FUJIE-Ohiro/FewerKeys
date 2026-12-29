@@ -4,7 +4,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-VERSION = 'p8.2-basic'
+VERSION = 'p8.3-basic'
 MODEL_ALIAS = 'localvoice-edit'
 MODEL_REPOS = {
     '4b': 'unsloth/Qwen3-4B-Instruct-2507-GGUF',
