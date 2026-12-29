@@ -8,7 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from build_desktop import ensure_built
+from build_desktop import ensure_built, windows_version
 
 
 def build():
@@ -31,10 +31,22 @@ def build():
     destination.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='native-', dir=destination) as temp:
         work = Path(temp)
+        version = windows_version()
+        parts = tuple(map(int, version.split('.')))
+        info = work / 'version.txt'
+        info.write_text(f"""VSVersionInfo(
+    ffi=FixedFileInfo(filevers={parts}, prodvers={parts}, OS=0x40004, fileType=1),
+    kids=[StringFileInfo([StringTable('040904B0', [
+        StringStruct('ProductName', 'FewerKeys'),
+        StringStruct('FileDescription', 'FewerKeys'),
+        StringStruct('OriginalFilename', 'FewerKeys.exe'),
+        StringStruct('FileVersion', '{version}'),
+        StringStruct('ProductVersion', '{version}')])]),
+        VarFileInfo([VarStruct('Translation', [1033, 1200])])])""", encoding='utf8')
         subprocess.run([sys.executable, '-m', 'PyInstaller', '--windowed', '--onedir',
                         '--noupx', '--name', 'FewerKeys', '--workpath', work / 'work',
                         '--specpath', work, '--distpath', work, '--log-level', 'WARN',
-                        '--icon', ROOT / 'assets/FewerKeys.ico', *assets, ROOT / 'src/native_app.py'],
+                        '--version-file', info, '--icon', ROOT / 'assets/FewerKeys.ico', *assets, ROOT / 'src/native_app.py'],
                        check=True)
         payload = work / 'FewerKeys'
         env = dict(os.environ, LOCALVOICE_NATIVE_HOME=str(work / '测试目录'))

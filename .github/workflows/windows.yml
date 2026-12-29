@@ -32,6 +32,17 @@ jobs:
         run: 'python -m pip install --only-binary=:all: pyinstaller==6.22.3'
       - name: Build Windows app
         run: python -X utf8 scripts/build_native.py
+      - name: Verify first-party executable metadata
+        shell: pwsh
+        run: |
+          $version = python -c "import sys; sys.path.insert(0, 'src'); from build_desktop import windows_version; print(windows_version())"
+          if ($LASTEXITCODE -ne 0 -or !$version) { throw "Missing release version" }
+          foreach ($path in 'dist/FewerKeys/FewerKeys.exe','dist/FewerKeys/_internal/desktop/FewerKeys.Desktop.exe') {
+            $v = (Get-Item -LiteralPath $path -ErrorAction Stop).VersionInfo
+            if ($v.ProductName -cne 'FewerKeys' -or $v.ProductVersion -ne $version -or $v.FileVersion -ne $version) {
+              throw "Unexpected metadata for $path"
+            }
+          }
       - name: Verify ZIP and generate SHA-256
         run: python -X utf8 scripts/package_beta.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -72,6 +83,8 @@ jobs:
           - 金色叠层表示正在加载本地模型。录音首尾可能没录全时偶尔提醒，两类提示都可在设置中关闭。
           - Basic 使用基础整理指令。桌面版在本机转写，选用个人 API 后会将待整理文字发给指定服务商。
           - [网页试用](https://localvoice.test53578325.chatgpt.site/)使用云服务。录音和识别原文经本站发到阿里云百炼北京接入点，百炼依法留存调用数据。请勿口述敏感信息，录音结束前可取消上传。
+
+          [Code signing policy](https://github.com/FUJIE-Ohiro/FewerKeys/blob/main/docs/code-signing.md) · [Privacy and uninstall](https://github.com/FUJIE-Ohiro/FewerKeys/blob/main/docs/privacy.md) · [Installation help](https://localvoice.test53578325.chatgpt.site/install.html#windows)
 
           **English** · Extract the Windows ZIP and run `FewerKeys.exe`. P8.2 adds hardware recommendations, optional CPU transcription with SenseVoice Small, and loading and timing hints. Existing models and settings are preserved. Change both dictation keys in Settings. Audio stays on your PC with the desktop app. The optional web trial sends audio and transcripts to Alibaba Cloud.
 

@@ -4,6 +4,8 @@
 
 支持 **Apple 芯片（M1 及以后）与 macOS 14 或更新版本**。Intel Mac、iPhone 和 iPad 暂不支持。Mac 版独立运行，无需安装 Python、Handy 或其他模型管理器。麦克风和跨应用输入仍需要真实设备试用反馈。
 
+[首次打开图解与本地 ZIP 核对](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac) · [Code signing policy](../docs/code-signing.md) · [隐私与卸载](../docs/privacy.md)
+
 ## 安装与首次听写
 
 1. 在 GitHub 发布页的 Assets 下载 `FewerKeys-Mac-Preview-1-arm64.zip` 和 `SHA256SUMS.txt`，核对下方校验方法。将 ZIP 解压，把 FewerKeys.app 拖到“应用程序”再启动。此预览版只有临时签名，未经 Apple 公证。macOS 可能阻止启动。请核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。不要关闭系统安全保护。

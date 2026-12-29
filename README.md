@@ -8,6 +8,10 @@
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
+**下载后打不开？** [Windows 安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#windows) · [Mac 安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac) · [Code signing policy](docs/code-signing.md) · [隐私与卸载](docs/privacy.md)
+
+图解页可在浏览器内核对 ZIP，无需上传。Windows P8.2 Basic 尚未签名，Mac Preview 1 未经 Apple 公证。校验值不匹配、文件损坏、恶意软件告警或设备管理策略阻止时请停止安装。
+
 ## 先选声音和文字在哪里处理
 
 | 使用方式 | 谁听到录音 | 谁处理文字 |
@@ -72,6 +76,8 @@
 
 ## English
 
+[Opening a blocked download and checking its SHA-256](https://localvoice.test53578325.chatgpt.site/install.html?lang=en) · [Desktop privacy and removal](docs/privacy.md)
+
 FewerKeys is an offline dictation app for Windows and Apple silicon Macs.
 
 [Mac preview · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Setup and limitations](macos/README.md#english) · [Download P8.2 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.2-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
@@ -87,6 +93,8 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 **The web trial uses cloud services.** On stop or timeout, FewerKeys forwards audio and the transcript to Alibaba Cloud Model Studio via its Beijing endpoint. Cancel before stopping to discard the recording. The site keeps no dictation history. [Alibaba Cloud retains request data as required by law](https://help.aliyun.com/zh/model-studio/privacy-notice). Avoid sensitive material. Guests get 5 clips of up to 30 seconds per day. Sign in with ChatGPT for 30 clips of up to 60 seconds per day. Limits reset at midnight UTC.
 
 ## 日本語
+
+[起動時の警告と ZIP の照合](https://localvoice.test53578325.chatgpt.site/install.html?lang=ja) · [プライバシーと削除](docs/privacy.md#日本語)
 
 FewerKeys（こえうち）は、Windows と Apple シリコン搭載 Mac に対応したオフライン音声入力アプリです。
 

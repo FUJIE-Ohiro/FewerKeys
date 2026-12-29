@@ -2,10 +2,22 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
-from config import HOME, ROOT, MAC, FROZEN
+from config import HOME, ROOT, MAC, FROZEN, VERSION
+
+
+def windows_version():
+    """Map the preview tag to the same numeric PE version in both entry points."""
+    match = re.fullmatch(r'p([0-9]+)\.([0-9]+)(?:\.([0-9]+))?-basic', VERSION)
+    if not match:
+        raise ValueError('Set a numeric Windows product version for this release')
+    numbers = tuple(int(part or 0) for part in match.groups()) + (0,)
+    if max(numbers) > 65534:
+        raise ValueError('Invalid Windows version')
+    return '.'.join(map(str, numbers))
 
 
 def ensure_built() -> Path:
@@ -25,6 +37,8 @@ def ensure_built() -> Path:
     stamp = executable.with_suffix('.sha256')
     # Include this build recipe so changing compiler flags also invalidates the cache.
     digest = hashlib.sha256(Path(__file__).read_bytes())
+    version = windows_version()
+    digest.update(version.encode("ascii"))
     icon = ROOT.parent / 'assets/FewerKeys.ico'
     digest.update(icon.read_bytes())
     for source in sources:
@@ -48,11 +62,19 @@ def ensure_built() -> Path:
     # Keep a working binary intact on compiler failures or interrupted installs.
     with tempfile.TemporaryDirectory(dir=runtime) as tmp:
         output = Path(tmp) / executable.name
+        metadata = Path(tmp) / "Version.cs"
+        metadata.write_text(
+            'using System.Reflection;\n'
+            '[assembly: AssemblyTitle("FewerKeys Desktop")]\n'
+            '[assembly: AssemblyProduct("FewerKeys")]\n'
+            f'[assembly: AssemblyVersion("{version}")]\n'
+            f'[assembly: AssemblyFileVersion("{version}")]\n'
+            f'[assembly: AssemblyInformationalVersion("{version}")]\n', encoding='utf8')
         result = subprocess.run(
             [compiler, '/noconfig', '/nologo', '/target:exe', '/platform:x64',
              '/langversion:5', '/codepage:65001', '/utf8output', '/optimize+',
              f'/win32icon:{icon}', f'/out:{output}', *(f'/reference:{framework / name}.dll' for name in references),
-             *sources],
+             metadata, *sources],
             env={k: v for k, v in os.environ.items() if not k.upper().startswith('LOCALVOICE_API_')},
             cwd=tmp, creationflags=subprocess.CREATE_NO_WINDOW,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', errors='replace',
