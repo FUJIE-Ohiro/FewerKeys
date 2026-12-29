@@ -15,11 +15,12 @@ struct DownloadView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Image(systemName:model == .voice ? "waveform" : "text.badge.star").foregroundStyle(.tint)
+                Image(systemName:model == .voice ? "waveform" : "wand.and.stars").foregroundStyle(.tint)
                 Text(model == .voice ? "Qwen3-ASR 0.6B" : "Qwen3 4B").font(.headline)
                 Text(model == .voice ? "850 MB" : "2.50 GB").foregroundStyle(.secondary)
                 Spacer()
                 Text(status).fontWeight(.medium).foregroundStyle(failed ? Color.orange : Color.primary)
+                    .multilineTextAlignment(.trailing)
             }
             if model == .voice && transfer.status == .idle {
                 let ram = ProcessInfo.processInfo.physicalMemory / (1024*1024*1024)
@@ -156,12 +157,13 @@ struct DownloadView: View {
     }
 
     private var reason: String {
+        if update.code == "IMPORT" || (transfer.importing && update.code == "VERIFY") {
+            return s.t("请选择与此版本一致的完整文件。","Choose a complete file matching this version.","このバージョンと一致する完全なファイルを選んでください。") + " " + model.file
+        }
         switch update.code {
         case "DISK": return s.t("磁盘空间不足，请腾出空间后重试。","Free up disk space, then retry.","空き容量を確保して再試行してください。")
         case "WRITE": return s.t("无法保存文件，请检查目录权限和磁盘空间。","Cannot save the file. Check folder permissions and free space.","保存できません。フォルダーの権限と空き容量を確認してください。")
         case "EXISTS": return s.t("同名文件已存在，未覆盖。请移走后重试。","An existing file was left untouched. Move it aside and retry.","同名のファイルがあります。移動してから再試行してください。")
-        case "IMPORT", "VERIFY" where transfer.importing:
-            return s.t("请选择与此版本一致的完整文件。","Choose a complete file matching this version.","このバージョンと一致する完全なファイルを選んでください。") + " " + model.file
         case "VERIFY": return s.t("校验失败，请重新下载。","Verification failed. Download the file again.","検証に失敗しました。再度ダウンロードしてください。")
         case "DNS": return s.t("无法解析下载地址，请检查网络和 DNS 设置。","Cannot resolve the server address. Check your network and DNS settings.","配信元のアドレスを解決できません。ネットワークと DNS 設定を確認してください。")
         case "TLS": return s.t("安全连接失败，请检查系统时间和网络。","Secure connection failed. Check your system time and network.","安全な接続に失敗しました。システム時刻とネットワークを確認してください。")

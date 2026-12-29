@@ -10,6 +10,7 @@ private func checkDownload(_ passed: Bool, _ message: String) {
 private final class DownloadFixture: URLProtocol, @unchecked Sendable {
     enum Reply {
         case http(Int, Data, String? = nil)
+        case interrupted(Data)
         case stall(AsyncStream<Void>.Continuation)
     }
     typealias Step = (url: URL, range: String?, reply: Reply)
@@ -37,6 +38,12 @@ private final class DownloadFixture: URLProtocol, @unchecked Sendable {
         switch step.reply {
         case .stall(let started):
             started.yield(())
+        case .interrupted(let bytes):
+            let response = HTTPURLResponse(url: step.url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "application/octet-stream"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
         case .http(let status, let body, let contentRange):
             var headers = ["Content-Length": String(body.count), "Content-Type": "application/octet-stream"]
             headers["Content-Range"] = contentRange
@@ -92,6 +99,19 @@ func downloadTests() async throws {
         DownloadFixture.expect()
         checkDownload(!fm.fileExists(atPath: transfer.target.path), "Invalid model was published")
     }
+
+    // The first stream ends early after delivering a real prefix. The next
+    // request must switch hosts and continue exactly where the write stopped.
+    let dropped = fixture("stream-ended-early")
+    DownloadFixture.expect((primary, nil, .interrupted(prefix)), (mirror, resume, resumed))
+    try await dropped.install { _ in }
+    try installed(dropped)
+
+    let rangeRejected = fixture("range-rejected", hasMirror: false)
+    try prefix.write(to: rangeRejected.partial)
+    DownloadFixture.expect((primary, resume, .http(416, Data())), (primary, nil, .http(200, model)))
+    try await rangeRejected.install { _ in }
+    try installed(rangeRejected)
 
     let interrupted = fixture("resume")
     try prefix.write(to: interrupted.partial)

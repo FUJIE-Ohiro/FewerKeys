@@ -4,13 +4,13 @@
 
 在微信、邮件或文档里直接说话。Windows 和 Mac 版在本机识别语音，选装文字模型后还能离线整理重复和改口。
 
-**[下载 Mac 预览版 · Apple 芯片](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1)**　**[下载 Windows x64 · P8.3 Basic](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
+**[下载 Mac Preview 2 · Apple 芯片](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-2)**　**[下载 Windows x64 · P8.3 Basic](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic)**　[打开网页试用](https://localvoice.test53578325.chatgpt.site/)　[反馈问题](https://github.com/FUJIE-Ohiro/FewerKeys/issues)
 
 [English](#english) · [日本語](#日本語) · [三语快速入门](docs/START.txt)
 
 **下载后打不开？** [Windows 安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#windows) · [Mac 安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac) · [Code signing policy](docs/code-signing.md) · [隐私与卸载](docs/privacy.md)
 
-图解页可在浏览器内核对 ZIP，无需上传。Windows P8.3 Basic 尚未签名，Mac Preview 1 未经 Apple 公证。校验值不匹配、文件损坏、恶意软件告警或设备管理策略阻止时请停止安装。
+图解页可在浏览器内核对 ZIP，无需上传。Windows P8.3 Basic 尚未签名，Mac Preview 2 只有临时签名，未经 Apple 公证。校验值不匹配、文件损坏、恶意软件告警或设备管理策略阻止时请停止安装。
 
 ## 先选声音和文字在哪里处理
 
@@ -26,9 +26,11 @@
 
 ## Mac 预览版
 
-支持 **Apple 芯片（M1 及以后）· macOS 14+**。打开 [Mac 发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1)，下载 `FewerKeys-Mac-Preview-1-arm64.zip`，核对校验值后解压并拖入“应用程序”。此包未经 Apple 公证，系统可能拦截启动。请先阅读[安装和权限说明](macos/README.md)。无需 Python。
+支持 **Apple 芯片（M1 及以后）· macOS 14+**。在 [Mac 发布页](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-2)下载 `FewerKeys-Mac-Preview-2-arm64.zip` 和 `SHA256SUMS.txt`。核对后解压，将 FewerKeys.app 拖入“应用程序”。系统可能拦截启动，请先阅读[安装和权限说明](macos/README.md)。无需 Python。
 
-选语言后下载本地语音模型（850 MB），可加装本地 4B 整理模型（2.50 GB）。⌥ 空格输入原文，⌥ ⇧ 空格智能整理。麦克风和跨应用写入仍需实机试用反馈。没有辅助功能权限也可在主窗口听写和复制。以下下载、模型与设置说明适用于 Windows。
+先下载语音模型（850 MB），按 **⌥ 空格** 输入原文。可选的 4B 整理模型（2.50 GB）下载期间也能听写，装好后按 **⌥ ⇧ 空格** 整理。下载可暂停、续传和重试，也可[导入指定的两款 GGUF](macos/README.md#gguf)。仅 4B 支持从 Hugging Face 自动或手动切换到 ModelScope。
+
+升级前用 ⌘ Q 退出旧版。Preview 1 已装好的模型可以沿用，未下完的需重新下载。没有辅助功能权限也可在主窗口听写和复制。麦克风和跨应用写入仍需实机试用反馈。以下下载、模型与设置说明适用于 Windows。
 
 ## Windows 下载与升级
 
@@ -104,9 +106,9 @@
 
 FewerKeys is an offline dictation app for Windows and Apple silicon Macs.
 
-[Mac preview · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [Setup and limitations](macos/README.md#english) · [Download P8.3 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
+[Mac Preview 2 · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-2) · [Setup and limitations](macos/README.md#english) · [Download P8.3 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
 
-**Mac preview** · Extract the ZIP and drag FewerKeys.app to Applications. This build is not notarized. Option + Space for raw text, add Shift for local AI editing.
+**Mac Preview 2** · Verify the ZIP against `SHA256SUMS.txt`, unzip and drag FewerKeys.app to Applications. This build is ad-hoc signed without Apple notarization. Use Option + Space to dictate while the optional 4B editor downloads. Add Shift for AI editing once installed. Pause, resume or retry downloads, or [import either supported GGUF](macos/README.md#gguf). Only 4B can switch from Hugging Face to ModelScope.
 
 **Windows P8.3 Basic** · This preview is unsigned. Check the ZIP against `SHA256SUMS.txt`. Once speech recognition is ready, choose **Dictate now, download in background** or **Skip for now** to start without the AI editor.
 
@@ -124,9 +126,9 @@ Tap Right Alt for editing or Right Ctrl for verbatim input. Tap the same key to 
 
 FewerKeys（こえうち）は、Windows と Apple シリコン搭載 Mac に対応したオフライン音声入力アプリです。
 
-[Mac プレビュー版 · Apple シリコン、macOS 14 以降](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-1) · [使い方と制限](macos/README.md#日本語) · [Windows x64 版 P8.3 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
+[Mac Preview 2 · Apple シリコン、macOS 14 以降](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-2) · [使い方と制限](macos/README.md#日本語) · [Windows x64 版 P8.3 Basic を入手](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic) · [ブラウザで試す](https://localvoice.test53578325.chatgpt.site/)
 
-**Mac プレビュー版** · ZIP を展開し、FewerKeys.app を「アプリケーション」に移動します。Apple の公証は未取得です。⌥ スペースで原文、⌥ ⇧ スペースで AI 編集を使えます。
+**Mac Preview 2** · ZIP を `SHA256SUMS.txt` と照合し、展開後に FewerKeys.app を「アプリケーション」に移動します。アドホック署名のみで Apple の公証は未取得です。4B 編集モデルの取得中も ⌥ スペースで原文を入力できます。導入後は ⇧ を加えると AI 編集が使えます。ダウンロードの一時停止・再開・再試行や、[指定の 2 種類の GGUF の読み込み](macos/README.md#gguf)に対応します。Hugging Face から ModelScope へ切り替えられるのは 4B のみです。
 
 **Windows 版 P8.3 Basic** · 未署名のため、ZIP を `SHA256SUMS.txt` と照合してください。音声認識の準備ができたら「原文入力を始め、取得を続ける」または「今はスキップ」で、AI 編集の準備を待たずに使えます。
 

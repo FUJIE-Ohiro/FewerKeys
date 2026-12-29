@@ -45,8 +45,9 @@ struct Transfer {
 
 @MainActor final class State: ObservableObject {
     static let isUITest = CommandLine.arguments.contains("--ui-test")
-    @Published var language = UserDefaults.standard.integer(forKey:"locale") {
-        didSet { if !Self.isUITest { UserDefaults.standard.set(language,forKey:"locale") } }
+    private static let preferences: UserDefaults? = isUITest ? nil : .standard
+    @Published var language = State.preferences?.integer(forKey:"locale") ?? 0 {
+        didSet { Self.preferences?.set(language,forKey:"locale") }
     }
     @Published var phase = Phase.idle
     @Published var raw = ""
@@ -56,14 +57,14 @@ struct Transfer {
     @Published private(set) var transfer = Transfer()
     @Published var writerSource: TransferSource = .auto
     @Published var seconds = 0
-    @Published var voice = Model.voice.installed
-    @Published var writer = Model.writer.installed
-    @Published var automatic = UserDefaults.standard.object(forKey:"automatic") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(automatic,forKey:"automatic") }
+    @Published var voice = !State.isUITest && Model.voice.installed
+    @Published var writer = !State.isUITest && Model.writer.installed
+    @Published var automatic = State.preferences?.object(forKey:"automatic") as? Bool ?? true {
+        didSet { Self.preferences?.set(automatic,forKey:"automatic") }
     }
     @Published var keysOK = true
-    @Published var shortcut = UserDefaults.standard.object(forKey:"key") as? Int ?? 49 {
-        didSet { UserDefaults.standard.set(shortcut,forKey:"key"); configure() }
+    @Published var shortcut = State.preferences?.object(forKey:"key") as? Int ?? 49 {
+        didSet { Self.preferences?.set(shortcut,forKey:"key"); configure() }
     }
     @Published var items = [(raw:String, output:String)]()
     var smart = false
