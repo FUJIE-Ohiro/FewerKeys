@@ -1,9 +1,8 @@
 import Foundation
-import CryptoKit
 import NaturalLanguage
 import AVFoundation
 
-enum Failure: Error { case model, audio, edit, download }
+enum Failure: Error { case model, audio, edit }
 enum Model: CaseIterable {
     case voice, writer
     var file: String { self == .voice ? "Qwen3-ASR-0.6B-Q8_0.gguf" : "Qwen3-4B-Instruct-2507-Q4_K_M.gguf" }
@@ -24,49 +23,19 @@ enum Model: CaseIterable {
     var installed: Bool {
         (try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) == length } ?? false
     }
+    var transfer: ModelTransfer {
+        let alternate = "https://modelscope.cn/models/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/" +
+            "4fe83b58251456d9551801897e48aa47fe6087ef/" + file
+        return ModelTransfer(target: path, length: length, hash: hash, primary: source,
+                             mirror: self == .writer ? URL(string: alternate) : nil)
+    }
+    var partialBytes: Int64 { transfer.savedBytes }
     func verify(_ url: URL) throws {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var digest = SHA256()
-        while let data = try file.read(upToCount: 4*1024*1024), !data.isEmpty {
-            try Task.checkCancellation()
-            digest.update(data: data)
-        }
-        guard digest.finalize().map({ String(format:"%02x",$0) }).joined() == hash else { throw Failure.download }
+        try transfer.verify(url)
     }
-    func install(_ progress: @escaping (Double) -> Void) async throws {
-        let manager = FileManager.default
-        try manager.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let delegate = ProgressDelegate(Double(length), progress)
-        let (url, response) = try await session.download(from: source, delegate: delegate)
-        defer { try? manager.removeItem(at: url) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.scheme == "https" else { throw Failure.download }
-        try verify(url)
-        try Task.checkCancellation()
-        if manager.fileExists(atPath: path.path) {
-            _ = try manager.replaceItemAt(path, withItemAt: url)
-        } else {
-            try manager.moveItem(at: url, to: path)
-        }
-    }
-}
-
-final class ProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    let length: Double
-    let progress: (Double) -> Void
-    private var last = -1
-    init(_ length: Double, _ progress: @escaping (Double) -> Void) {
-        self.length = length
-        self.progress = progress
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didFinishDownloadingTo location: URL) {}
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        let p = Int(100 * Double(totalBytesWritten) / length)
-        if p != last { progress(Double(p)/100); last = p }
+    func install(source: TransferSource = .auto, importing: URL? = nil,
+                 progress: @escaping @Sendable (DownloadUpdate) -> Void) async throws {
+        try await transfer.install(source: source, importing: importing, progress: progress)
     }
 }
 

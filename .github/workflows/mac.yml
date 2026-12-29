@@ -1,8 +1,8 @@
 name: Mac preview
 on:
   push:
-    branches: [mac/preview-1, main]
-    tags: [mac-preview-1]
+    branches: [mac/preview-2, main]
+    tags: [mac-preview-2]
     paths: ['macos/**', '.github/workflows/mac.yml', 'assets/basic.txt']
   pull_request:
     paths: ['macos/**', '.github/workflows/mac.yml', 'assets/basic.txt']
@@ -17,6 +17,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash macos/build.sh
+      - name: Test resumable downloads and GGUF import
+        timeout-minutes: 1
+        run: '"$RUNNER_TEMP/FewerKeys.app/Contents/MacOS/FewerKeys" --download-test'
       - name: Check main window, floating panel and quit
         timeout-minutes: 1
         run: '"$RUNNER_TEMP/FewerKeys.app/Contents/MacOS/FewerKeys" --ui-test'
@@ -26,11 +29,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: FewerKeys-Mac
-          path: dist/mac/
+          path: |
+            dist/mac/FewerKeys-Mac-Preview-2-arm64.zip
+            dist/mac/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 5
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/mac-preview-1'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/mac-preview-2'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -39,21 +44,29 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: FewerKeys-Mac
-      - env:
+      - name: Verify the Mac release files
+        run: sha256sum --strict --check SHA256SUMS.txt
+      - name: Publish Mac preview
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          sha256sum --check SHA256SUMS.txt
-          gh release create mac-preview-1 --verify-tag --prerelease \
-            --title "FewerKeys · 随口写 · こえうち — Mac Preview 1 (Apple silicon)" \
-            --notes-file - FewerKeys-Mac-Preview-1-arm64.zip SHA256SUMS.txt <<'NOTES'
-          **macOS 14+ · Apple silicon (M1 or newer) · Preview**
-          下载 FewerKeys-Mac-Preview-1-arm64.zip，解压后将 FewerKeys.app 拖进“应用程序”。无需 Python。首次使用下载语音模型，可选本地 AI 整理。
-          仅临时签名，未经 Apple 公证。请核对来源与 SHA256SUMS.txt，阅读[安装与权限](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-1/macos/README.md)。真实麦克风和跨应用输入仍需用户试用验证。
+          gh release create mac-preview-2 --verify-tag --prerelease \
+            --title "FewerKeys · 随口写 · こえうち — Mac Preview 2 (Apple silicon)" \
+            --notes-file - FewerKeys-Mac-Preview-2-arm64.zip SHA256SUMS.txt <<'NOTES'
+          **macOS 14+ · Apple silicon (M1 or newer)** · `FewerKeys-Mac-Preview-2-arm64.zip` · `SHA256SUMS.txt`
 
-          Extract the ZIP and drag FewerKeys.app to Applications. Ad-hoc signed, not Apple notarized. Microphone and cross-app typing need real-device feedback.
+          **[安装与权限](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-2/macos/README.md)** · 核对 ZIP 后解压，把 FewerKeys.app 拖入“应用程序”。仅临时签名，未经 Apple 公证。沿用 Preview 1 已装模型，旧版未完成的下载需要重下。
 
-          ZIP を展開し、アプリケーションに移動してください。Apple の公証は未取得です。実機でのマイク入力と他のアプリへの入力は検証中です。
+          下载可暂停、续传和重试，显示速度和预计剩余时间。语音模型就绪后，按 ⌥ 空格即可听写，4B 整理模型可在后台下载。两款模型均支持本地 GGUF 导入和 SHA-256 校验，仅 4B 可从 Hugging Face 自动或手动切换到 ModelScope。
+
+          **[English](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-2/macos/README.md#english)** · Verify the ZIP, unzip and move FewerKeys.app to Applications. Ad-hoc signed, without Apple notarization. Preview 1 models carry over. Incomplete Preview 1 downloads must start over.
+
+          Pause, resume or retry downloads and see speed and time remaining. Dictate with Option + Space while the optional 4B editor downloads. Both models support local GGUF import and SHA-256 checks. Only 4B can switch from Hugging Face to ModelScope automatically or manually.
+
+          **[日本語](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-2/macos/README.md#日本語)** · ZIP を照合し、展開後に FewerKeys.app を「アプリケーション」に移動してください。アドホック署名のみで Apple の公証は未取得です。Preview 1 で導入済みのモデルは引き継げます。取得途中のモデルは最初からダウンロードしてください。
+
+          ダウンロードの一時停止・再開・再試行に対応し、速度と残り時間の目安を表示します。4B 編集モデルの取得中も ⌥ スペースで原文を入力できます。両モデルとも GGUF の読み込みと SHA-256 照合に対応します。Hugging Face から ModelScope への自動・手動切り替えは 4B のみです。
 
           [Windows x64 · P8.3 Basic](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p8.3-basic)
           NOTES

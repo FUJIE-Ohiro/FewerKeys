@@ -52,7 +52,7 @@ struct Home: View {
                     VStack(alignment:.leading,spacing:16) {
                         if s.voice { recorder }
                         if !s.notice.isEmpty { Text(s.notice).foregroundStyle(.primary).textSelection(.enabled) }
-                        if !s.voice || !s.writer { models }
+                        if let model = s.pendingModel { DownloadView(s:s,model:model) }
                         if s.voice { settings }
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(3)
                 }
@@ -64,35 +64,6 @@ struct Home: View {
                 }.foregroundStyle(.secondary)
             }
         }.padding(22).frame(minWidth:490,minHeight:460).tint(jade)
-    }
-
-    var models: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text(s.t("本地模型","Local models","ローカルモデル")).font(.headline)
-            if !s.voice {
-                let ram = ProcessInfo.processInfo.physicalMemory / (1024*1024*1024)
-                Text("\(ram) GB · " + (ram >= 16 ?
-                    s.t("推荐语音识别 + 4B 整理","Recommended: speech + 4B editing","おすすめは音声認識と 4B 編集") :
-                    s.t("建议先试原文输入","Try raw dictation first","まずは原文入力がおすすめです")))
-                Text(s.t("先下载语音模型，之后可选装整理模型。录音和文字只在本机处理。","Download speech first. Editing is optional. Audio and text stay on this Mac.","音声モデルを取得してから編集モデルを追加できます。音声と文章は Mac 内で処理します。"))
-            }
-            if s.phase == .downloading {
-                ProgressView(value:s.progress)
-                HStack {
-                    Text(s.title + " · \(Int(s.progress*100))%")
-                    Spacer()
-                    Button(s.t("取消","Cancel","キャンセル")) { s.download?.cancel() }
-                }
-            } else {
-                HStack {
-                    Text(s.voice ? "Qwen3 4B · 2.50 GB" : "Qwen3-ASR 0.6B · 850 MB").fontWeight(.medium)
-                    Spacer()
-                    Button(s.t("下载","Download","ダウンロード")) { s.install(s.voice ? .writer : .voice) }
-                        .buttonStyle(.borderedProminent).disabled(s.phase != .idle)
-                }
-            }
-            Text(s.t("来源为 Hugging Face，下载后可离线使用。","From Hugging Face. Works offline after download.","Hugging Face から取得後、オフラインで使えます。")).foregroundStyle(.secondary)
-        }.padding().background(.quaternary,in:RoundedRectangle(cornerRadius:14))
     }
 
     var recorder: some View {

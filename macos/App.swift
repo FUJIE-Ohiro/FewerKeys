@@ -5,9 +5,14 @@ import AVFoundation
     @MainActor static func main() {
         let args = CommandLine.arguments
         if args.contains("--self-test") { smoke(); return }
-        if args.count == 3 && args[1] == "--synthetic" {
+        let isSynthetic = args.count == 3 && args[1] == "--synthetic"
+        if isSynthetic || args.contains("--download-test") {
             Task.detached {
-                do { try await synthetic(args[2]); exit(0) }
+                do {
+                    if isSynthetic { try await synthetic(args[2]) }
+                    else { try await downloadTests() }
+                    exit(0)
+                }
                 catch { print("Integration check failed:", error); exit(1) }
             }
             dispatchMain()
@@ -25,17 +30,31 @@ import AVFoundation
     }
 }
 
-enum Phase { case idle, permission, recording, decoding, editing, downloading }
+enum Phase { case idle, permission, recording, decoding, editing }
+
+struct Transfer {
+    enum Status { case idle, active, pausing, cancelling, paused, cancelled, failed }
+    var status: Status = .idle
+    var update = DownloadUpdate()
+    var importing = false
+    var busy: Bool { status == .active || status == .pausing || status == .cancelling }
+    var canPause: Bool {
+        status == .active && !importing && (update.phase == .downloading || update.phase == .waiting)
+    }
+}
+
 @MainActor final class State: ObservableObject {
+    static let isUITest = CommandLine.arguments.contains("--ui-test")
     @Published var language = UserDefaults.standard.integer(forKey:"locale") {
-        didSet { UserDefaults.standard.set(language,forKey:"locale") }
+        didSet { if !Self.isUITest { UserDefaults.standard.set(language,forKey:"locale") } }
     }
     @Published var phase = Phase.idle
     @Published var raw = ""
     @Published var output = ""
     @Published var notice = ""
     @Published var level = 0.0
-    @Published var progress = 0.0
+    @Published private(set) var transfer = Transfer()
+    @Published var writerSource: TransferSource = .auto
     @Published var seconds = 0
     @Published var voice = Model.voice.installed
     @Published var writer = Model.writer.installed
@@ -54,13 +73,16 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
     var microphone: Microphone?
     var keys: Keys?
     var ticker: Task<Void,Never>?
-    var download: Task<Void,Never>?
+    private var download: Task<Void,Never>?
+    private var transferID: UUID?
     var present: () -> Void = {}
     var overlay: (Bool) -> Void = {_ in}
+    init() {
+        if !Self.isUITest { restoreProgress() }
+    }
     var title: String {
         switch phase {
         case .idle: return t("准备就绪","Ready","準備完了")
-        case .downloading: return t("下载并校验模型","Downloading & verifying","ダウンロード・検証中")
         case .permission: return t("等待麦克风权限","Allow microphone access","マイクの許可を待っています")
         case .recording: return "\(seconds) / 90 s · " + t("正在听","Listening","録音中")
         case .decoding: return t("加载模型并识别…","Loading & transcribing…","モデル読み込み・認識中…")
@@ -70,34 +92,76 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
     var key: String { shortcut == 49 ? t("空格","Space","スペース") : (shortcut == 2 ? "D" : "J") }
     func t(_ zh:String,_ en:String,_ ja:String) -> String { language == 2 ? en : (language == 3 ? ja : zh) }
     func configure() {
-        guard language != 0, voice else { return }
+        guard !Self.isUITest, language != 0, voice else { return }
         if keys == nil {
             keys = Keys()
             keys?.action = { [weak self] smart in self?.toggle(smart, hot:true) }
         }
         keysOK = keys?.configure(shortcut) == true
     }
-    func install(_ model: Model) {
-        guard phase == .idle else { return }
-        phase = .downloading
-        notice = ""
-        progress = 0
+    var pendingModel: Model? {
+        if !voice { return .voice }
+        return writer ? nil : .writer
+    }
+    private func restoreProgress() {
+        let saved = pendingModel?.partialBytes ?? 0
+        transfer = Transfer(status:saved > 0 ? .paused : .idle, update:DownloadUpdate(done:saved))
+    }
+    func install(_ model: Model, importing url: URL? = nil) {
+        let source: TransferSource = model == .voice ? .primary : writerSource
+        startTransfer(model, importing:url != nil) { progress in
+            try await model.install(source:source, importing:url, progress:progress)
+        }
+    }
+    // Only the worker's completion releases the download slot. Pause and cancel
+    // can take time while network handles and partial files are being closed.
+    fileprivate func startTransfer(_ model: Model, importing: Bool,
+        operation: @escaping (@escaping @Sendable (DownloadUpdate) -> Void) async throws -> Void) {
+        guard model == pendingModel, download == nil else { return }
+        let id = UUID()
+        transferID = id
+        let initial = DownloadUpdate(phase:importing ? .importing : .downloading,
+                                     done:importing ? 0 : transfer.update.done,
+                                     source:model == .writer && writerSource == .mirror ? .mirror : .primary)
+        transfer = Transfer(status:.active, update:initial, importing:importing)
         download = Task {
+            defer {
+                transferID = nil
+                download = nil
+            }
             do {
-                try await model.install { value in
-                    Task { @MainActor in self.progress = value }
+                try Task.checkCancellation()
+                try await operation { [weak self] value in
+                    Task { @MainActor in
+                        guard let self, self.transferID == id, self.transfer.status == .active else { return }
+                        self.transfer.update = value
+                    }
                 }
-                voice = Model.voice.installed
-                writer = Model.writer.installed
-                configure()
+                if model == .voice {
+                    voice = Model.voice.installed
+                    configure()
+                } else {
+                    writer = Model.writer.installed
+                }
+                restoreProgress()
             } catch {
-                if !Task.isCancelled {
-                    notice = t("模型下载或校验失败，请检查网络与磁盘空间后重试。","Download or verification failed. Check your connection and disk space.","取得または検証に失敗しました。通信と空き容量をご確認ください。")
+                let saved = Self.isUITest ? transfer.update.done : model.partialBytes
+                let source = transfer.update.source
+                if Task.isCancelled {
+                    let paused = transfer.status == .pausing
+                    transfer = Transfer(status:paused ? .paused : .cancelled, update:DownloadUpdate(done:saved))
+                } else {
+                    let code = (error as? DownloadFailure)?.code ?? (importing ? "IMPORT" : "TRANSFER")
+                    transfer = Transfer(status:.failed, update:DownloadUpdate(done:saved, source:source, code:code),
+                                        importing:importing)
                 }
             }
-            phase = .idle
-            download = nil
         }
+    }
+    func stopTransfer(pausing: Bool = false) {
+        guard let download, transfer.status == .active, !pausing || transfer.canPause else { return }
+        transfer.status = pausing ? .pausing : .cancelling
+        download.cancel()
     }
     func toggle(_ useAI: Bool, hot:Bool = false) {
         if phase == .recording { finish(); return }
@@ -230,22 +294,42 @@ enum Phase { case idle, permission, recording, decoding, editing, downloading }
         NSApp.mainMenu = menu
         state.configure()
         show()
-        if CommandLine.arguments.contains("--ui-test") {
-            print("Window initialized")
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
-                precondition(self.window.isVisible)
-                self.state.language = 1
-                self.state.voice = true
-                self.state.writer = true
-                self.state.phase = .recording
-                self.state.overlay(true)
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.8) {
-                    precondition(self.panel.isVisible)
-                    print("AppKit and floating control smoke test OK")
-                    NSApp.terminate(nil)
-                }
+        if State.isUITest { Task { await checkUI() } }
+    }
+    private func checkUI() async {
+        print("Window initialized")
+        try? await Task.sleep(for:.milliseconds(800))
+        precondition(window.isVisible)
+        state.language = 1
+        state.voice = true
+        state.writer = false
+        state.startTransfer(.writer, importing:false) { report in
+            report(DownloadUpdate(done:850_000_000, speed:5_000_000, source:.mirror))
+            do { try await Task.sleep(for:.seconds(30)) }
+            catch {
+                report(DownloadUpdate()) // A late update must not reset the saved count.
+                throw error
             }
         }
+        state.phase = .recording
+        state.overlay(true)
+        try? await Task.sleep(for:.milliseconds(800))
+        precondition(panel.isVisible && state.transfer.canPause)
+        precondition(state.transfer.update.source == .mirror)
+        state.stopTransfer(pausing:true)
+        state.startTransfer(.writer, importing:false) { _ in preconditionFailure("Overlapping transfers") }
+        try? await Task.sleep(for:.milliseconds(400))
+        precondition(state.transfer.status == .paused && state.transfer.update.done == 850_000_000)
+        state.startTransfer(.writer, importing:false) { report in
+            report(DownloadUpdate(phase:.waiting, done:850_000_000, retry:1, wait:2, code:"TIMEOUT"))
+            try await Task.sleep(for:.milliseconds(400))
+            throw DownloadFailure(code:"TIMEOUT")
+        }
+        try? await Task.sleep(for:.milliseconds(800))
+        precondition(state.transfer.status == .failed && state.transfer.update.code == "TIMEOUT")
+        precondition(state.phase == .recording && panel.isVisible)
+        print("AppKit, background transfer and floating control smoke test OK")
+        NSApp.terminate(nil)
     }
     @objc func show() {
         NSApp.activate(ignoringOtherApps:true)

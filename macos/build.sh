@@ -45,9 +45,10 @@ codesign --verify --deep --strict "$app"
 "$lib/Editor/llama-server" --version
 "$c/MacOS/FewerKeys" --self-test
 mkdir -p dist/mac
-ditto -c -k --keepParent "$app" dist/mac/FewerKeys-Mac-Preview-1-arm64.zip
-(cd dist/mac && shasum -a 256 *.zip > SHA256SUMS.txt)
-ditto -x -k dist/mac/FewerKeys-Mac-Preview-1-arm64.zip "$tmp/unpacked"
+archive=FewerKeys-Mac-Preview-2-arm64.zip
+ditto -c -k --keepParent "$app" "dist/mac/$archive"
+(cd dist/mac && shasum -a 256 "$archive" > SHA256SUMS.txt)
+ditto -x -k "dist/mac/$archive" "$tmp/unpacked"
 codesign --verify --deep --strict "$tmp/unpacked/FewerKeys.app"
 "$tmp/unpacked/FewerKeys.app/Contents/MacOS/FewerKeys" --self-test
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
