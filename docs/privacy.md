@@ -1,17 +1,24 @@
 # FewerKeys desktop privacy and removal
 
-2026-12-30 · Windows P12 Basic / Mac Preview 3 · [中文](#中文) · [日本語](#日本語)
+2026-12-30 · Windows P12 Basic / Mac Preview 4 · [中文](#中文) · [日本語](#日本語)
 
 This notice covers the desktop downloads. The [web demo](https://localvoice.test53578325.chatgpt.site/) uses cloud processing and has a separate notice next to the microphone. It sends recordings and transcripts via the trial server to Alibaba Cloud Model Studio. Do not dictate sensitive material there.
 
 ## On your computer
 
-- The microphone records when you start dictation or run the optional Windows noise check. The three-second check runs in memory without transcription. The optional 50/60 Hz hum filter processes recorded audio locally. Local mode processes audio and text on your device. The desktop client does not save audio recordings or send local dictation to the project for analytics or training.
+- The microphone records when you start dictation or run the optional noise check on either platform. The three-second check runs in memory without transcription. The optional 50/60 Hz hum filter processes recorded audio locally. Local mode processes audio and text on your device. The desktop client does not save audio recordings or send local dictation to the project for analytics or training.
 - Hardware and local usage information support model selection and memory management. Settings and downloaded models stay on the computer. During dictation the app checks shortcuts and the focused application or control to place text. Windows may use the clipboard and inspect the relevant edited text for input and restoration. Mac automatic insertion requires Accessibility permission. You may use the app window and manually copy instead. Other apps, OS clipboard history and clipboard managers can retain the text.
 - Windows stores up to 20 recent transcripts and edits by default for 24 hours under the current Windows user's data protection. You can change retention, turn history off, or clear it. Expired records are cleaned up when the app next runs. Mac keeps up to 10 entries in process memory until you clear them or quit. Closing a window may leave the app running.
 - Model downloads use [Hugging Face](https://huggingface.co/privacy). Windows also uses [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for runtimes and SenseVoice. Only the 4B editor on Mac and the 4B, 7B and 14B editors on Windows can switch to ModelScope, automatically on failure or by your selection. These providers and their file delivery services receive connection information such as your IP address and the requested file. Downloads send no recordings or transcripts.
 - Both apps check the size and SHA-256 of imported GGUF files locally and keep a copy in the model folder. A paused or interrupted download can leave a partial file on disk for resuming. On Mac, these `.part` files share the model folder listed below.
 - If you enable a text API on Windows, the app sends the text to edit, the basic instruction, model name and API authentication to the endpoint you choose. Speech recognition remains local. API credentials are session-only in the desktop UI. Check your provider's retention policy and pricing. Switch to local editing or raw dictation to avoid sending new text to that service. Removing local history does not delete a provider's records.
+
+## Mac · Personalize
+
+- Learning starts off. Turn it on before you dictate and save a short edit in the built-in pad. To try external corrections, also grant Accessibility, enable insertion and approve individual apps by bundle identifier. Opening the app picker lists running apps locally. Browser approval covers all sites in that browser.
+- After a verified insertion at the end of a supported text field, FewerKeys can check the inserted range for up to 20 seconds, looking for a short mid-sentence edit. It reads selection and length data and asks for that range only. Appending, switching apps, secure fields, unsupported controls and uncertain edits can be missed or skipped. No general keystroke recorder is used.
+- Candidates need approval to guide local AI editing. No forced replacements. Sharing is optional and applies within authorized scopes. Pause to stop learning and hints. A saved custom prompt still applies. Revoke an app to delete its pairs, or clear personalization to remove the profile, grants, counters and custom prompt. History and exports are separate.
+- App names and IDs, word pairs, review state, counters and the optional prompt are encrypted locally in `~/Library/Application Support/FewerKeys/Personal/learning.sealed` using a key in the login keychain. Clearing removes the data file. The key may remain. The profile contains no full example sentences or audio. JSON vocabulary exports are unencrypted and include app identifiers. Nothing is reported to the project.
 
 ## Windows · Personalize
 
@@ -36,9 +43,17 @@ Questions and corrections can be submitted through [the project's public issue t
 
 模型下载使用 Hugging Face。Windows 还从 GitHub 获取运行库和 SenseVoice。仅 Mac 的 4B 和 Windows 的 4B、7B、14B 文字模型可在下载失败时自动切换至 ModelScope，也可手动选择来源。这些平台及其文件分发服务会收到 IP 地址和文件请求。下载不会发送录音或原文。两端都在本地核对导入的 GGUF 的大小和 SHA-256，并保存副本。暂停或中断时可能保留未下载完的文件用于续传，Mac 的 `.part` 文件保存在上方列出的模型目录。
 
-Windows 的环境噪音自测由你启动，约 3 秒，只在内存中分析声音，不转写。可选的 50/60 Hz 嗡声过滤在录音后于本机处理。
+Windows 和 Mac 的环境噪音自测由你启动，约 3 秒，只在内存中分析声音，不转写。可选的 50/60 Hz 嗡声过滤在录音后于本机处理。
 
 Windows 自选 API 会将待整理文字、基础指令、模型名与认证信息发往所选服务商，界面填写的密钥只在本次会话使用。API 整理不附加自定义提示词、应用风格或个人词表。切换回本地模式可停止新请求，清空本地历史无法撤回已发出的数据。云端网页试用会经本站把录音和原文交给阿里云百炼，详见网页录音区说明。
+
+### Mac 个性化
+
+学习默认关闭。开启后，只对新听写结果保存的修改提取短词。外部学习还需开启自动输入、允许辅助功能，并逐个授权应用。选择应用时会在本机列出正在运行的应用，按应用标识授权。浏览器授权涵盖其中所有网站。
+
+仅在支持的输入框末尾插入后，最多 20 秒内检查光标、文本长度及本次插入的范围，尝试识别句中短词修改。不会记录全局按键。续写、切换应用、密码框、范围不明和接口不支持等情形会跳过或漏检。
+
+词对经确认才会提示本地 AI，不强制替换。跨应用共享需另选，仅作用于已授权范围。暂停后停止学习和词对提示，之前保存的自定义提示词仍生效。撤权删除对应词对。应用名称及标识、词对、确认和共享状态、统计与模板在上方列出的本机文件内加密保存，密钥放在登录钥匙串。学习档案不存完整例句或音频，不向项目上传。清空个性化会移除数据文件，密钥可能保留。历史记录与明文 JSON 词库备份需另行清除。
 
 ### Windows 个性化
 
@@ -58,9 +73,17 @@ Windows 自选 API 会将待整理文字、基础指令、模型名与认证信�
 
 モデルの取得には Hugging Face を使います。Windows のランタイムと SenseVoice は GitHub から取得します。Mac の 4B と Windows の 4B・7B・14B の編集モデルに限り、取得失敗時の自動切り替えや手動選択で ModelScope を利用できます。これらの配信元には IP アドレスとファイルのリクエストが送られます。録音や原文は送られません。両アプリとも読み込んだ GGUF のサイズと SHA-256 を端末内で照合し、コピーを保存します。中断したファイルが再開用に残る場合があります。Mac では上記のモデルフォルダに `.part` ファイルを保存します。
 
-Windows の環境音測定は利用者が開始します。約 3 秒間の音声をメモリ内で解析し、文字起こしは行いません。任意の 50/60 Hz ハム音軽減は録音後に端末内で処理します。
+Windows と Mac の環境音測定は利用者が開始します。約 3 秒間の音声をメモリ内で解析し、文字起こしは行いません。任意の 50/60 Hz ハム音軽減は録音後に端末内で処理します。
 
 Windows で外部 API を有効にすると、編集する文章、初期の指示、モデル名と認証情報が指定先に送信されます。カスタムプロンプト、アプリ別の文体、個人の語彙リストは添付しません。画面で入力した鍵は今回の起動中のみ使用します。端末内の履歴を消しても送信済みのデータは削除されません。Web 体験版では録音と原文が体験用サーバーを経由して Alibaba Cloud に送信されます。
+
+### Mac の個人設定
+
+学習は初期状態でオフです。有効化後の新しい音声入力で保存した語句の修正が対象です。他のアプリでは自動入力、アクセシビリティ、アプリごとの許可が必要です。選択画面では起動中のアプリを端末内で表示します。ブラウザの許可は全サイトが対象です。
+
+対応入力欄の末尾に挿入した範囲に限り、最長 20 秒間、選択位置・文字数と今回の範囲を確認します。追記やアプリの切り替え、パスワード欄、範囲が不確かな場合は検出できないことがあります。確認した語句だけを AI に提案し、一律に置き換えません。共有は任意です。
+
+アプリ名と識別子、語句と承認状態、統計、独自のプロンプトを上記のファイルに暗号化して保存し、鍵はログインキーチェーンに保管します。学習用に例文全体や録音は保存せず、開発者にも送りません。停止後も独自のプロンプトは有効です。許可の取り消しで該当語句を、全消去でデータファイルを削除します。鍵は残る場合があります。履歴と平文の JSON バックアップは別に削除してください。
 
 ### Windows の個人設定
 
