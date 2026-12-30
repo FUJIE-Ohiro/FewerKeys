@@ -33,7 +33,7 @@ func synthetic(_ file: String) async throws {
     let keep = try await writer.edit("这本书缺了两页。",context:hints)
     print("Context trial (correction):", correct)
     print("Context trial (keep):", keep)
-    guard !correct.isEmpty && !keep.isEmpty else { throw Failure.edit }
+    guard correct.contains("确认"), keep.contains("缺了"), !keep.contains("确认") else { throw Failure.edit }
     await writer.stop()
     print("Synthetic edit:",edited)
     guard edited.lowercased().contains("apple") else { throw Failure.edit }
