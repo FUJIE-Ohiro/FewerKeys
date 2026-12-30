@@ -411,6 +411,8 @@ struct Transfer {
                     do {
                         if page == .dictate { try captureUI("home") }
                         if page == .models { try captureUI("models") }
+                        if page == .history { try captureUI("history") }
+                        if page == .settings { try captureUI("settings") }
                     } catch { fatalError("QA image failed: \(error)") }
                 }
             }

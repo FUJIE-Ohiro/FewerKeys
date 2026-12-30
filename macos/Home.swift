@@ -136,7 +136,7 @@ struct Home: View {
                     .accessibilityLabel(s.t("退出","Quit","終了"))
             }.padding(.horizontal,9)
         }.padding(.horizontal,12).padding(.vertical,22).frame(width:178)
-            .background(jade.opacity(0.045))
+            .background(jade.opacity(0.045)).background(paper)
     }
 }
 
