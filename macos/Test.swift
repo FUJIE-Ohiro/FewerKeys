@@ -27,6 +27,13 @@ func synthetic(_ file: String) async throws {
     let chinese = try await writer.edit("今天下午三点开会。")
     guard chinese.contains("开会") else { throw Failure.edit }
     print("Chinese editing OK")
+    let pair = LearnedPair(scope:LocalLearning.pad,source:"缺了",target:"确认",count:2,approved:true,shared:false)
+    let hints = WritingContext(hints:[pair])
+    let correct = try await writer.edit("请帮我缺了明天的会议时间。",context:hints)
+    let keep = try await writer.edit("这本书缺了两页。",context:hints)
+    print("Context trial (correction):", correct)
+    print("Context trial (keep):", keep)
+    guard !correct.isEmpty && !keep.isEmpty else { throw Failure.edit }
     await writer.stop()
     print("Synthetic edit:",edited)
     guard edited.lowercased().contains("apple") else { throw Failure.edit }

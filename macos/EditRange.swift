@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 
 // AX positions are UTF-16 offsets. Deliberately exclude dictation over selections
 // or in the middle of a document: an unchanged prefix length is not a text marker.
@@ -51,8 +51,9 @@ private struct EditPosition {
         var raw: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray,
                   AXCopyMultipleAttributeOptions(rawValue:0), &raw) == .success,
-              let raw, let values = raw as? [AnyObject], values.count == attributes.count,
-              let role = values[0] as? String, role == "AXTextArea" || role == "AXTextField",
+              let raw, CFArrayGetCount(raw) == attributes.count else { return nil }
+        let values = raw as [AnyObject]
+        guard let role = values[0] as? String, role == "AXTextArea" || role == "AXTextField",
               (values[2] as? Bool) == true, let count = values[3] as? Int,
               (0...1_000_256).contains(count), CFGetTypeID(values[4]) == AXValueGetTypeID()
               else { return nil }
