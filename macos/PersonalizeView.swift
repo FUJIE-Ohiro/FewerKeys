@@ -77,7 +77,7 @@ struct PersonalizeView: View {
                          "再開時に以下の許可が戻ります。ブラウザでは全サイトが対象です。") + "\n" + appNames)
                     .font(.callout).fixedSize(horizontal:false,vertical:true)
             }
-        }.padding(16).background(Color(red:0.025,green:0.47,blue:0.38).opacity(0.075),in:RoundedRectangle(cornerRadius:14))
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(Color(red:0.025,green:0.47,blue:0.38).opacity(0.075),in:RoundedRectangle(cornerRadius:14))
     }
 
     private var permissions: some View {

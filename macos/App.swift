@@ -60,6 +60,7 @@ struct Transfer {
             Self.preferences?.set(language,forKey:"locale")
             notice = ""
             configure()
+            translateEditMenu()
             NSApp.mainMenu?.items.first?.submenu?.item(withTag:101)?.title = t("退出","Quit","終了")+" FewerKeys"
         }
     }
@@ -135,6 +136,14 @@ struct Transfer {
     }
     var key: String { shortcut == 49 ? t("空格","Space","スペース") : (shortcut == 2 ? "D" : "J") }
     func t(_ zh:String,_ en:String,_ ja:String) -> String { language == 2 ? en : (language == 3 ? ja : zh) }
+    func translateEditMenu() {
+        guard let root = NSApp.mainMenu?.items.last, let menu = root.submenu, menu.items.count == 6 else { return }
+        root.title = t("编辑","Edit","編集")
+        menu.title = root.title
+        let titles = [t("撤销","Undo","取り消す"),t("重做","Redo","やり直す"),t("剪切","Cut","カット"),
+                      t("复制","Copy","コピー"),t("粘贴","Paste","ペースト"),t("全选","Select All","すべて選択")]
+        for (item,title) in zip(menu.items,titles) { item.title = title }
+    }
     func configure() {
         guard !Self.isUITest, language != 0, voice else { return }
         if keys == nil {
@@ -211,6 +220,7 @@ struct Transfer {
     }
     func toggle(_ useAI: Bool, hot:Bool = false) {
         if phase == .recording { finish(); return }
+        if hot && (testingNoise || reviewingText) { present(); return }
         guard phase == .idle, !testingNoise, !reviewingText, voice, language != 0 else { return }
         guard !useAI || writer else {
             notice = t("请先下载 4B 整理模型，或使用原文。","Download 4B first or use raw dictation.","先に 4B を取得するか、原文入力を選んでください。")
@@ -385,6 +395,7 @@ struct Transfer {
             actions.addItem(withTitle:title,action:Selector(action),keyEquivalent:key)
         }
         NSApp.mainMenu = menu
+        state.translateEditMenu()
         state.configure()
         show()
         if State.isUITest { Task { await checkUI() } }
