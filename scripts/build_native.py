@@ -51,7 +51,7 @@ def build():
         payload = work / 'FewerKeys'
         env = dict(os.environ, LOCALVOICE_NATIVE_HOME=str(work / '测试目录'))
         subprocess.run([payload / 'FewerKeys.exe', '--package-check'],
-                       check=True, env=env, timeout=45)
+                       check=True, env=env, timeout=105)
         target = destination / 'FewerKeys'
         # Never replace an in-use application or an earlier experimental build.
         if target.exists():

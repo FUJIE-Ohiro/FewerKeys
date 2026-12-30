@@ -24,7 +24,8 @@ internal sealed partial class Panel
     {
         var btn=new Button{Content=title,Background=Brush("#E5F4EE"),Foreground=Brush("#07654F"),
             Margin=new Thickness(0,4,6,4),Padding=new Thickness(10,7,10,7)};
-        btn.Click+=delegate{act();};holder.Children.Add(btn);return btn;
+        if(act!=null)btn.Click+=delegate{act();};
+        holder.Children.Add(btn);return btn;
     }
     bool Ask(string question)
     {
@@ -43,6 +44,10 @@ internal sealed partial class Panel
     }
     StackPanel Page()
     {
+        RemoveNoiseCheck();
+        if(welcoming)ShowShell(false);
+        else if(historyOpen)MarkSection("Journal");
+        else if(settingsOpen && section!="Personal")MarkSection("Preferences");
         var scroll=Get<ScrollViewer>("Workspace"); scroll.Visibility=Visibility.Visible;
         scroll.ScrollToTop();
         var body=Get<StackPanel>("WorkspaceBody");
@@ -50,11 +55,14 @@ internal sealed partial class Panel
     }
     void ClosePage()
     {
+        RemoveNoiseCheck();
+        ForgetPromptPreview();
         settingsOpen=false;historyOpen=false;welcoming=false;
-        Button("Preferences").Content=P("设置","Settings","設定");
+        MarkSection("Home");
         Get<ScrollViewer>("Workspace").Visibility=Visibility.Collapsed;
         Get<StackPanel>("WorkspaceBody").Children.Clear();
-        Button("Journal").Content=P("历史记录","History","履歴");
+
+        PersonalNotice();
     }
     Action<Map> shortcutFeedback;
     void PickShortcut(string title,Action<string,string> picked,Action<string> error)
@@ -103,14 +111,14 @@ internal sealed partial class Panel
     }
     void ShortcutSettings(StackPanel stack)
     {
-        Line(stack,P("听写快捷键","Dictation shortcuts","音声入力キー"),19);
+        var actions=PreferenceRow(stack,P("听写快捷键","Dictation shortcuts","音声入力キー"));
         // Older clients without editable bindings still show their actual keys.
         if(!lastState.ContainsKey("editBinding")) {
             Line(stack,Label("EditKey").Text+"  "+Label("EditLabel").Text+"      "+Label("RawKey").Text+
                 P("  原文输入      Esc  取消录音","  Original      Esc  Cancel","  原文入力      Esc  キャンセル"));
             return;
         }
-        var row=new WrapPanel();stack.Children.Add(row);
+        var row=new WrapPanel{Margin=new Thickness(0,4,0,0)};stack.Children.Add(row);
         var msg=Line(stack,"",13);
         Action<string> error=delegate(string reason){
             msg.Foreground=Brush("#A14424");
@@ -128,16 +136,20 @@ internal sealed partial class Panel
         Func<string,string,string,Button> picker=(title,binding,key)=>{
             var group=new StackPanel{Orientation=Orientation.Horizontal};
             row.Children.Add(group);
-            Line(group,title).VerticalAlignment=VerticalAlignment.Center;
+            var labelText=Line(group,title,13);
+            labelText.VerticalAlignment=VerticalAlignment.Center;
+            labelText.Foreground=Brush("#172C29");
             Button cap=null;
             cap=ActionButton(group,L.T((string)lastState[key]),delegate{
                 PickShortcut(title,delegate(string code,string label){
                     cap.Tag=code;cap.Content=label;changed();
                 },error);
             });
-            cap.Tag=lastState[binding];cap.MinWidth=105;
-            cap.Margin=new Thickness(8,4,16,4);
-            cap.Background=Brush("#F8FCFA");cap.BorderBrush=Brush("#B3CFC5");
+            cap.Tag=lastState[binding];cap.MinWidth=90;
+            cap.Margin=new Thickness(10,3,24,3);
+            cap.Padding=new Thickness(10,5,10,5);
+            cap.Foreground=Brush("#172C29");cap.Background=Brush("#FFFFFF");
+            cap.BorderBrush=Brush("#D7E2DF");cap.BorderThickness=new Thickness(1,1,1,2);
             cap.ToolTip=P("点击并按新快捷键","Click and press a new shortcut","クリックして新しいキーを押す");
             System.Windows.Automation.AutomationProperties.SetName(cap,title);
             return cap;
@@ -145,16 +157,19 @@ internal sealed partial class Panel
         var edit=picker(P("智能整理","AI edit","AI 整理"),"editBinding","editKey");
         var raw=picker(P("原文输入","Original","原文入力"),"rawBinding","rawKey");
         Action<string,string> submit=(first,second)=>{
-            row.IsEnabled=false;
+            row.IsEnabled=actions.IsEnabled=false;
             Send(new {op="shortcuts",edit=first,raw=second});
         };
-        var apply=ActionButton(row,P("应用","Apply","適用"),
+        var reset=PreferenceButton(actions,P("恢复默认","Reset","既定に戻す"),delegate{submit("alt_right","ctrl_right");});
+        reset.Background=Brush("#FFFFFF");
+        var apply=PreferenceButton(actions,P("应用","Apply","適用"),
             delegate{submit((string)edit.Tag,(string)raw.Tag);});
-        ActionButton(row,P("恢复默认","Reset","既定に戻す"),delegate{submit("alt_right","ctrl_right");});
         changed=delegate{
             bool duplicate=Object.Equals(edit.Tag,raw.Tag);
-            apply.IsEnabled=!duplicate &&
-                (!Object.Equals(edit.Tag,lastState["editBinding"]) || !Object.Equals(raw.Tag,lastState["rawBinding"]));
+            bool modified=!Object.Equals(edit.Tag,lastState["editBinding"]) || !Object.Equals(raw.Tag,lastState["rawBinding"]);
+            apply.Visibility=Visible(modified);
+            apply.IsEnabled=!duplicate && modified;
+            reset.Visibility=Visible(modified || !Object.Equals(edit.Tag,"alt_right") || !Object.Equals(raw.Tag,"ctrl_right"));
             msg.Foreground=Brush("#A14424");
             msg.Text=duplicate?P("请为两种操作选择不同的键。","Choose two different keys.","別々のキーを選択してください。"):"";
             msg.Visibility=Visible(duplicate);
@@ -165,123 +180,120 @@ internal sealed partial class Panel
             lastState.Remove("shortcutResult");
             msg.Visibility=Visibility.Visible;
             if(result=="saved"){
-                msg.Foreground=Brush("#07654F");
+                msg.Foreground=Brush("#087C66");
                 msg.Text=P("快捷键已保存并生效。","Shortcuts saved and active.","キーを保存し、適用しました。");
             } else if(result=="busy")msg.Text=P("请先结束录音或完成服务设置。","Finish recording or service setup first.","録音またはサービス設定を完了してください。");
             else if(result=="temporary")msg.Text=P("保存失败，新快捷键仅本次有效。","Could not save. New shortcuts apply to this session only.","保存失敗。今回は新しいキーを使用します。");
             else msg.Text=P("快捷键已被占用或不可用，仍使用原设置。","A key is in use or unavailable. Previous shortcuts retained.","キーが使用中か無効です。元の設定を維持します。");
         }
-        Line(stack,P("点击键帽，按新快捷键，松开后点“应用”。再按一次结束录音，Esc 取消。请避开其他软件的常用快捷键。",
-            "Click a key, press and release the new shortcut, then apply. Repeat to stop recording. Esc cancels. Avoid shortcuts used by other apps.",
-            "キーをクリックし、新しいキーを押して離し、適用します。再度押すと録音終了、Esc でキャンセル。他のアプリと重なるキーは避けてください。"),13);
+        PreferenceNote(stack,P("点击键帽更改快捷键。录音时再按一次结束，Esc 取消。",
+            "Click a key to change it. Press again to stop recording, or Esc to cancel.",
+            "クリックでキーを変更。録音中は同じキーで終了、Esc でキャンセル。"));
     }
     void SettingsPage()
     {
         if(welcoming || setup || journal==null || lastState==null)return;
         ClosePage();settingsOpen=true;
         var stack=Page();
-        Button("Preferences").Content=P("返回听写","Back","戻る");
-        Line(stack,P("设置","Settings","設定"),24);
-        var row=new WrapPanel{Margin=new Thickness(0,9,0,9)};stack.Children.Add(row);
-        Line(row,P("界面语言   ","Language   ","表示言語   ")).VerticalAlignment=VerticalAlignment.Center;
+        var header=PreferenceRow(stack,P("设置","Settings","設定"),true);
+        PreferenceButton(header,P("我的提示词","My prompt","マイプロンプト"),PromptPage);
         var source=Get<ComboBox>("Locale");
-        var language=new ComboBox{ItemsSource=source.ItemsSource,SelectedIndex=source.SelectedIndex,
-            Width=140,Height=32,VerticalContentAlignment=VerticalAlignment.Center};
-        row.Children.Add(language);
+        var language=PreferenceList(stack,P("界面语言","Language","表示言語"),source.ItemsSource,source.SelectedIndex);
         language.SelectionChanged+=delegate { if(language.SelectedIndex>=0)source.SelectedIndex=language.SelectedIndex; };
         ShortcutSettings(stack);
-        var modes=new WrapPanel{Margin=new Thickness(0,13,0,3)};
-        stack.Children.Add(modes);
-        Line(modes,P("输入方式","Input method","入力方法")).FontWeight=FontWeights.SemiBold;
-        var paste=new RadioButton{Content=P("优先粘贴","Prefer paste","貼り付け優先"),
-            GroupName="inputMethod",IsChecked=journal.PasteAll && !journal.PasteOnly,Margin=new Thickness(18,5,0,0)};
-        var strict=new RadioButton{Content=P("仅整段粘贴","Paste only","一括貼り付けのみ"),
-            GroupName="inputMethod",IsChecked=journal.PasteOnly,Margin=paste.Margin};
-        var type=new RadioButton{Content=P("逐字输入","Type character by character","一文字ずつ入力"),
-            GroupName="inputMethod",IsChecked=!journal.PasteAll,Margin=paste.Margin};
-        modes.Children.Add(paste);modes.Children.Add(strict);modes.Children.Add(type);
-        RoutedEventHandler change=delegate(object sender,RoutedEventArgs args) {
-            journal.PasteAll=sender!=type;
-            journal.PasteOnly=sender==strict;
-            journal.Preferences();
-            Send(new {op="delivery",paste=journal.PasteAll});
-        };
-        paste.Checked+=change;strict.Checked+=change;type.Checked+=change;
-        Line(stack,P("漏字、重复或标点异常时，试试整段粘贴。无法粘贴或没有文字出现时，换成逐字输入。",
-            "Missing or repeated text? Try pasting as a block. If paste is blocked or nothing appears, switch to typing.",
-            "文字の抜けや重複、句読点の乱れには一括貼り付けを。貼り付けできない場合は一文字ずつ入力してください。"),13);
-        Line(stack,P("粘贴会临时使用剪贴板。选“优先粘贴”时，遇到图片、文件或富文本会保留剪贴板，核对输入框后尝试逐字输入。",
-            "Paste uses the clipboard briefly. Prefer paste keeps images, files and rich text intact and tries typing in the original verified field.",
-            "貼り付け時はクリップボードを一時使用します。貼り付け優先では画像・ファイル・書式付き文字を保持し、元の入力欄を確認できた場合に文字入力を試みます。"),13);
-        var loadTip=new CheckBox { Content=P("模型加载较慢时显示说明","Explain slower model loading","モデルの読み込みに時間がかかるときに説明を表示"),
-            IsChecked=!journal.HideLoadTip,Margin=new Thickness(0,12,0,4) };
-        var edgeTip=new CheckBox { Content=P("提醒我检查可能没录全的开头或结尾","Warn about possibly cut-off speech","録音の冒頭や末尾が欠けた可能性を通知"),
-            IsChecked=!journal.HideEdgeTip,Margin=new Thickness(0,6,0,4) };
+        InputPreference(stack);
+        NoisePreference(stack);
+        RetentionPreference(stack);
+        PreferenceRow(stack,P("听写提醒","Dictation reminders","音声入力の通知"));
+        var tips=new WrapPanel{Margin=new Thickness(0,6,0,0)};
+        stack.Children.Add(tips);
+        var loadTip=new CheckBox{Content=P("模型加载较慢时提醒","Slow model loading","モデルの読み込みが遅いとき"),
+            IsChecked=!journal.HideLoadTip,Margin=new Thickness(0,4,24,4),Foreground=Brush("#172C29"),FontSize=13};
+        var edgeTip=new CheckBox{Content=P("可能没录全开头或结尾时提醒","Possible cut-off speech","冒頭や末尾が欠けた可能性があるとき"),
+            IsChecked=!journal.HideEdgeTip,Margin=new Thickness(0,4,0,4),Foreground=Brush("#172C29"),FontSize=13};
         loadTip.Click+=delegate { SaveTipChoice(false,loadTip.IsChecked!=true); };
         edgeTip.Click+=delegate { SaveTipChoice(true,edgeTip.IsChecked!=true); };
         loadToggle=loadTip;edgeToggle=edgeTip;
-        stack.Children.Add(loadTip);stack.Children.Add(edgeTip);
-        InputDiagnostics(stack);
-        Line(stack,P("历史与隐私","History and privacy","履歴とプライバシー"),19).Margin=new Thickness(0,16,0,6);
-        Line(stack,P("最多 20 条 · 只在本机加密保存文字 · 不存录音","Last 20 · encrypted locally · no audio saved","最新20件 · 端末内でテキストを暗号化 · 録音は保存しません"),13);
-        var options=new WrapPanel();stack.Children.Add(options);
-        Line(options,P("自动清除  ","Delete after  ","自動削除  ")).VerticalAlignment=VerticalAlignment.Center;
-        var list=new ComboBox{ItemsSource=new[]{P("不记录","Off","保存しない"),P("退出时","On exit","終了時"),
-            P("1 小时","1 hour","1時間"),P("24 小时","24 hours","24時間"),P("7 天","7 days","7日"),P("30 天","30 days","30日"),
-            P("仅限条数","Count only","件数のみ")},SelectedIndex=Array.IndexOf(Journal.Options,journal.Hours),
-            Margin=new Thickness(0,3,12,3),Width=135,VerticalContentAlignment=VerticalAlignment.Center};
-        options.Children.Add(list);
-        list.SelectionChanged+=delegate {
-            if(list.SelectedIndex<0)return;
-            int next=Journal.Options[list.SelectedIndex];
-            if((next==0 || next==-1 || next>0) && journal.Items.Any(i=>next<=0 || i.At<=DateTime.UtcNow.AddHours(-next).Ticks)
-                && !Ask(P("将清除超过期限的本地记录，继续吗？","Remove history outside the new limit?","期限外の履歴を削除しますか？"))) {SettingsPage();return;}
-            journal.Hours=next;journal.Preferences();journal.Save();
-            if(next==0) {ticket=null;editing=null;ForgetCurrent();}
-            Expire();SettingsPage();
-        };
-        var more=new WrapPanel{Margin=new Thickness(0,16,0,0)};stack.Children.Add(more);
-        ActionButton(more,P("模型与服务","Models and services","モデルとサービス"),delegate{
-            ClosePage();var pane=Get<Expander>("ModelPane");pane.IsExpanded=true;pane.BringIntoView();
-        });
+        tips.Children.Add(loadTip);tips.Children.Add(edgeTip);
     }
     void History()
     {
         if(welcoming || setup || journal==null || lastState==null)return;
         ClosePage();historyOpen=true;
         var stack=Page();
-        Button("Journal").Content=P("返回听写","Back","戻る");
-        Line(stack,P("听写历史","History","入力履歴"),24);
-        Line(stack,P("最多 20 条 · 只在本机加密保存文字 · 不存录音","Last 20 · encrypted locally · no audio saved","最新20件 · 端末内でテキストを暗号化 · 録音は保存しません"));
-        var options=new WrapPanel();stack.Children.Add(options);
-        ActionButton(options,P("保留期限","Retention","保存期間"),SettingsPage);
-        ActionButton(options,P("清空历史","Clear history","すべて削除"),delegate{
-            if(!Ask(P("删除全部本地听写记录？试写框文字保留。","Delete all history? The pad stays intact.","全履歴を削除しますか？入力欄は残ります。")))return;
-            ticket=null;editing=null;ForgetCurrent();journal.Items.Clear();journal.Save();History();
-        });
-        Line(stack,P("点击浮窗的回箭头恢复原文。位置无法核对时，点击文档图标复制原文。",
-            "Click Undo in the toolbar to restore. If unavailable, use the document icon to copy the original.",
-            "ツールバーの戻る矢印で原文を復元。復元できない場合は書類アイコンで原文をコピーできます。"),13);
-        if(journal.Failed) Line(stack,P("本地记录读写失败，请检查空间和权限。","History storage error. Check permissions and space.","履歴の読み書きに失敗しました。"));
-        if(journal.Items.Count==0)Line(stack,P("暂无历史","No entries yet","履歴はありません"),18);
+        var heading=new DockPanel();stack.Children.Add(heading);
+        if(journal.Items.Count!=0){
+            var clear=ActionButton(heading,P("清空历史","Clear history","全件削除"),delegate{
+                if(!Ask(P("删除全部本地听写记录？试写框文字保留。","Delete all history? The pad stays intact.","全履歴を削除しますか？入力欄は残ります。")))return;
+                ticket=null;editing=null;ForgetCurrent();journal.Items.Clear();journal.Save();History();
+            });
+            DockPanel.SetDock(clear,Dock.Right);clear.Background=Brushes.Transparent;clear.Foreground=Brush("#815549");
+        }
+        Line(heading,P("历史记录","History","履歴"),23).Foreground=Brush("#172C29");
+        int hours=journal.Hours;
+        var lifetime=hours==-1?P("退出时清除","Until exit","終了時に削除"):
+            hours<0?P("最近 20 条","Last 20 entries","直近 20 件"):
+            hours>=168?(hours/24).ToString()+P(" 天"," days"," 日"):
+            hours+P(" 小时",hours==1?" hour":" hours"," 時間");
+        string policy=hours==0?P("历史记录已关闭","History is off","履歴はオフです"):
+            P("仅在本机保留   ·   ","On this device   ·   ","この端末のみ   ·   ")+lifetime;
+        var retention=ActionButton(stack,policy+"   ›",SettingsPage);
+        retention.HorizontalAlignment=HorizontalAlignment.Left;retention.Background=Brushes.Transparent;
+        retention.Foreground=Brush("#56746B");retention.Padding=new Thickness(0,2,7,2);
+        retention.ToolTip=P("更改保留期限","Change retention","保存期間を変更");
+        if(journal.Failed)Line(stack,P("本地记录读写失败，请检查空间和权限。","History storage error. Check permissions and space.","履歴の読み書きに失敗しました。")).Foreground=Brush("#A44C29");
+        if(journal.Items.Count==0) {
+            var empty=Line(stack,P("暂无听写记录","No dictations yet","履歴はありません"),17);
+            empty.HorizontalAlignment=HorizontalAlignment.Center;
+            empty.Margin=new Thickness(0,84,0,10);empty.Foreground=Brush("#627671");
+            return;
+        }
         foreach(var item in journal.Items) {
             var card=new StackPanel();
-            stack.Children.Add(new Border{CornerRadius=new CornerRadius(12),Background=Brush("#F1F7F5"),
-                Padding=new Thickness(16,9,16,9),Margin=new Thickness(0,10,0,0),Child=card});
-            Line(card,new DateTime(item.At,DateTimeKind.Utc).ToLocalTime().ToString("MM-dd  HH:mm")+
-                (item.Pending?P("   ·   未自动输入","   ·   Not inserted","   ·   未入力"):""),12);
-            Line(card,item.Text,16);
-            if(item.Raw!=item.Text)Line(card,P("原文  ","Original  ","原文  ")+item.Raw,13);
-            var row=new WrapPanel();card.Children.Add(row);
+            stack.Children.Add(new Border{BorderBrush=Brush("#E4EBE8"),BorderThickness=new Thickness(0,1,0,0),
+                Padding=new Thickness(0,13,0,8),Margin=new Thickness(0,11,0,0),Child=card});
+            var row=new DockPanel();card.Children.Add(row);
+            var more=ActionButton(row,P("详情","Details","詳細"),null);
+            DockPanel.SetDock(more,Dock.Right);more.Background=Brushes.Transparent;
+            more.Foreground=Brush("#576F69");more.Margin=new Thickness(2,0,0,0);more.Padding=new Thickness(9,5,6,5);
+            var copy=ActionButton(row,P("复制","Copy","コピー"),null);
+            DockPanel.SetDock(copy,Dock.Right);copy.Margin=new Thickness(0);copy.Padding=new Thickness(11,5,11,5);
+            var stamp=Line(row,new DateTime(item.At,DateTimeKind.Utc).ToLocalTime().ToString("MM/dd   HH:mm")+
+                (item.Pending?P("   ·   未自动输入","   ·   Not inserted","   ·   未入力"):""),13);
+            stamp.VerticalAlignment=VerticalAlignment.Center;
+            stamp.Foreground=Brush(item.Pending?"#A54E2A":"#658079");
+            var text=Line(card,item.Text,16);
+            text.Foreground=Brush("#1E3631");text.LineHeight=26;
+            text.TextTrimming=TextTrimming.CharacterEllipsis;text.MaxHeight=78;
+            var details=new StackPanel{Visibility=Visibility.Collapsed};card.Children.Add(details);
+            if(item.Raw!=item.Text){
+                var original=Line(details,P("听写原文","Transcript","原文"),13);
+                original.Foreground=Brush("#5C756F");original.Margin=new Thickness(0,10,0,2);
+                var source=Line(details,item.Raw,14);source.Foreground=Brush("#5C756F");source.LineHeight=22;
+            }
+            var actions=new WrapPanel{Margin=new Thickness(0,6,0,0)};details.Children.Add(actions);
             var copied=Line(card,"",12);copied.Visibility=Visibility.Collapsed;
-            ActionButton(row,P("复制结果","Copy","コピー"),delegate{CopyText(item.Text,"结果");copied.Text=Label("VoiceStatus").Text;copied.Visibility=Visibility.Visible;});
-            ActionButton(row,P("复制原文","Copy original","原文コピー"),delegate{CopyText(item.Raw,"原文");copied.Text=Label("VoiceStatus").Text;copied.Visibility=Visibility.Visible;});
-            ActionButton(row,P("重新整理","Rewrite","再整理"),delegate{Rewrite(item);});
-            ActionButton(row,P("删除","Delete","削除"),delegate{
+            Action<string,string> saveCopy=(value,label)=>{
+                bool ok=CopyText(value,label);
+                copied.Text=Label("VoiceStatus").Text;copied.Foreground=Brush(ok?"#087C66":"#A54E2A");
+                copied.Visibility=Visibility.Visible;
+            };
+            copy.Click+=delegate{saveCopy(item.Text,"结果");};
+            more.Click+=delegate{
+                bool open=details.Visibility!=Visibility.Visible;
+                details.Visibility=Visible(open);
+                text.MaxHeight=open?Double.PositiveInfinity:78;
+                more.Content=open?P("收起","Less","閉じる"):P("详情","Details","詳細");
+                copied.Visibility=Visibility.Collapsed;
+            };
+            if(item.Raw!=item.Text)ActionButton(actions,P("复制原文","Copy original","原文コピー"),delegate{saveCopy(item.Raw,"原文");});
+            ActionButton(actions,P("重新整理","Rewrite","再整理"),delegate{Rewrite(item);});
+            var remove=ActionButton(actions,P("删除","Delete","削除"),delegate{
                 if(item==current)ForgetCurrent();
                 if(item==editing){ticket=null;editing=null;}
                 journal.Items.Remove(item);journal.Save();History();
             });
+            remove.Background=Brushes.Transparent;remove.Foreground=Brush("#984733");
         }
     }
     void Welcome(Map data)
@@ -290,16 +302,23 @@ internal sealed partial class Panel
         Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
         Get<ComboBox>("Locale").Visibility=Visibility.Collapsed;
         var stack=Page();
-        Line(stack,"FewerKeys",32).Margin=new Thickness(0,60,0,18);
-        Line(stack,"选择界面语言    /    Choose language    /    言語を選択",18);
+        Get<StackPanel>("SetupBrand").Visibility=Visibility.Collapsed;
+        var welcome=new StackPanel{MaxWidth=410,Margin=new Thickness(0,32,0,20)};
+        stack.Children.Add(welcome);
+        welcome.Children.Add(new Image{Source=Get<Image>("Brand").Source,Width=54,Height=54,HorizontalAlignment=HorizontalAlignment.Center});
+        var title=Line(welcome,"FewerKeys",30);title.TextAlignment=TextAlignment.Center;
+        title.FontFamily=new FontFamily("Segoe UI");title.Margin=new Thickness(0,10,0,7);
+        var note=Line(welcome,"选择语言    /    Choose language    /    言語を選択",15);
+        note.TextAlignment=TextAlignment.Center;note.Foreground=Brush("#627873");note.Margin=new Thickness(0,2,0,20);
         foreach(string key in new[]{"zh","en","ja"}) {
-            var b=ActionButton(stack,key=="zh"?"简体中文":key=="ja"?"日本語":"English",delegate{
-                ChangeLanguage(key);});
-            b.FontSize=17;b.Height=52;
+            var b=ActionButton(welcome,key=="zh"?"简体中文":key=="ja"?"日本語":"English",delegate{ChangeLanguage(key);});
+            b.FontSize=16;b.Height=52;b.BorderBrush=Brush("#DCE9E4");b.Background=Brush("#F4FAF7");
+            b.Margin=new Thickness(0,5,0,5);
         }
     }
     void Plans(Map data)
     {
+        Get<StackPanel>("SetupBrand").Visibility=Visibility.Visible;
         Get<ComboBox>("Locale").Visibility=Visibility.Visible;
         var stack=Page();
         if(data.ContainsKey("plans") && RenderPlans(stack,data,true))return;
@@ -355,9 +374,9 @@ internal sealed partial class Panel
         rec.SelectionChanged+=updateTotal; edit.SelectionChanged+=updateTotal;
         choices[3].Checked+=delegate{custom.Visibility=Visibility.Visible;};
         choices[3].Unchecked+=delegate{custom.Visibility=Visibility.Collapsed;};
-        Line(stack,P("从 GitHub 和 Hugging Face 下载。最近 20 条文字在本机加密保留 24 小时，可在历史记录中更改。",
-            "Downloads from GitHub and Hugging Face. History keeps up to 20 texts encrypted locally for 24 hours. Change in History.",
-            "GitHub と Hugging Face から取得。履歴は最大20件を端末内に暗号化して24時間保存。履歴で変更できます。"),13);
+        Line(stack,P("从 GitHub、Hugging Face 和 ModelScope（备用）下载。最近 20 条文字在本机加密保留 24 小时，可在设置中更改。",
+            "Downloads from GitHub, Hugging Face or the ModelScope mirror. Up to 20 entries are encrypted locally for 24 hours. Change this in Settings.",
+            "GitHub、Hugging Face、ModelScope（予備）から取得。履歴は最大20件を端末内に暗号化して24時間保存。設定で変更できます。"),13);
         var actions=new WrapPanel();stack.Children.Add(actions);
         ActionButton(actions,P("上一步","Back","戻る"),delegate{Welcome(data);});
         var start=ActionButton(actions,P("下载并开始使用","Download and start","ダウンロードして開始"),delegate{

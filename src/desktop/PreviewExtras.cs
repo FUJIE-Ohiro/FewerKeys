@@ -77,6 +77,112 @@ internal sealed partial class Panel
             throw new InvalidOperationException("Fallback must be guarded and single-use");
     }
 
+    // A fake transport replaces Send; the preview never asks for microphone access.
+    void CheckStudioLayout(Grid root,string id,Action<string> save)
+    {
+        Action<string> click=name=>Button(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        foreach(var key in new[]{"Models","Journal","Preferences","Personal","Home"}){
+            click(key);
+            if(section!=key || Get<Border>("SideRail").Visibility!=Visibility.Visible ||
+                Get<ScrollViewer>("MainBody").Visibility!=Visible(key=="Home" || key=="Models") ||
+                Get<StackPanel>("DictationPage").Visibility!=Visible(key=="Home") ||
+                Get<StackPanel>("ModelPage").Visibility!=Visible(key=="Models") ||
+                Get<ScrollViewer>("Workspace").Visibility!=Visible(key!="Models" && key!="Home"))
+                throw new InvalidOperationException("Wrong section "+key);
+        }
+        // Keep the active learning state reachable on the home screen.
+        bool saved=learning.Enabled;
+        learning.Enabled=true;PersonalNotice();
+        if(Button("LearningSelect").Content.ToString().IndexOf("＋",StringComparison.Ordinal)<0)
+            throw new InvalidOperationException("Missing app picker");
+        save("home-enabled-"+id);
+        if(id=="zh"){
+            var synthetic=new[]{@"C:\Fixture\SampleA.exe",@"C:\Fixture\SampleB.exe",@"C:\Fixture\SampleC.exe"};
+            learning.Apps.AddRange(synthetic);RefreshLearningStatus();
+            save("home-apps-zh");
+            foreach(string sample in synthetic)learning.Apps.Remove(sample);
+        }
+        learning.Enabled=saved;PersonalNotice();
+        padTicket="fixture";
+        if(StudioReply(new Map{{"phase","done"},{"padTicket","stale"}}) || padTicket!="fixture")
+            throw new InvalidOperationException("Stale pad response");
+        ActivityWave("recording");StudioLevel(74);
+        if(!Button("PadRecord").IsEnabled || Get<Border>("StopIcon").Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Stop control missing");
+        if(id=="zh")save("home-recording-zh");
+        ActivityWave("recognizing");
+        if(Button("PadRecord").IsEnabled)throw new InvalidOperationException("Busy record button");
+        if(!StudioReply(new Map{{"phase","error"},{"padTicket","fixture"}}) || padTicket!=null)
+            throw new InvalidOperationException("Stuck capture");
+        ActivityWave("idle");
+        var compact=new Size(695,440);
+        root.Measure(compact);root.Arrange(new Rect(compact));root.UpdateLayout();
+        var scroller=Get<ScrollViewer>("MainBody");
+        if(scroller.ScrollableHeight<=0 || scroller.ScrollableWidth>0 || Button("PadRecord").ActualWidth<70)
+            throw new InvalidOperationException("Compact dictation layout");
+        foreach(string key in sections){
+            var tile=Button(key);var row=(StackPanel)tile.Content;
+            if(row.DesiredSize.Width>tile.ActualWidth-2-tile.Padding.Left-tile.Padding.Right)
+                throw new InvalidOperationException("Sidebar label overflow "+id+" "+key);
+        }
+        save("home-reset-"+id);
+    }
+
+    void CheckNoise()
+    {
+        bool setting=journal.Denoise;
+        var sent=new System.Collections.Generic.List<Map>();
+        var view=new NoiseCheck(new StackPanel(),command=>sent.Add(json.Deserialize<Map>(json.Serialize(command))));
+        noiseCheck=view;
+        string label=view.Toggle.Content.ToString();
+        Action click=delegate{view.Toggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));};
+        Func<string> start=delegate{
+            click();
+            Map request=sent.Last();
+            Guid id;
+            if((string)request["op"]!="noiseCheck" || !Guid.TryParse((string)request["ticket"],out id) ||
+                view.Toggle.Content.ToString()==label)throw new InvalidOperationException("Noise request");
+            return (string)request["ticket"];
+        };
+        string first=start(),opening=view.Status.Text;
+        view.Tick(2500);
+        Receive(new Map{{"op","noiseStarted"},{"ticket","expired"}});
+        if(view.Status.Text!=opening)throw new InvalidOperationException("Premature countdown");
+        click();
+        if(sent.Count!=2 || (string)sent.Last()["op"]!="noiseCancel" || (string)sent.Last()["ticket"]!=first)
+            throw new InvalidOperationException("Noise cancellation");
+        string second=start();
+        Receive(new Map{{"op","noiseResult"},{"ticket",first},{"kind","busy"}});
+        if(second==first || view.Status.Text!=opening)throw new InvalidOperationException("Stale noise result");
+        Receive(new Map{{"op","noiseStarted"},{"ticket",second}});
+        if(!view.Status.Text.Contains("3"))throw new InvalidOperationException("Noise countdown");
+        view.Tick(1000);
+        Receive(new Map{{"op","noiseStarted"},{"ticket",second}});
+        if(!view.Status.Text.Contains("2"))throw new InvalidOperationException("Duplicate noise start");
+        view.Tick(3000);
+        view.Tick(10000);
+        if((string)sent.Last()["op"]!="noiseCancel" || (string)sent.Last()["ticket"]!=second ||
+            view.Toggle.Content.ToString()!=label)throw new InvalidOperationException("Noise timeout");
+        var messages=new System.Collections.Generic.HashSet<string>();
+        foreach(string kind in new[]{"quiet","moderate","loud","hum","silent","clipping","unstable","error","busy","cancelled"}){
+            string id=start();
+            if(kind!="busy")Receive(new Map{{"op","noiseStarted"},{"ticket",id}});
+            Receive(new Map{{"op","noiseResult"},{"ticket",id},{"kind",kind},{"level",-42},{"humHz",kind=="hum"?60:0}});
+            string note=view.Status.Text;
+            if(!messages.Add(note) || String.IsNullOrEmpty(note) || journal.Denoise!=setting ||
+                view.Toggle.Content.ToString()!=label || kind=="hum" && (!note.Contains("60 Hz") || !note.Contains("-42 dBFS")))
+                throw new InvalidOperationException("Noise advice "+kind);
+        }
+        string hidden=start();
+        CancelNoiseCheck();
+        if((string)sent.Last()["op"]!="noiseCancel" || (string)sent.Last()["ticket"]!=hidden)
+            throw new InvalidOperationException("Hidden noise check");
+        string left=start();
+        ClosePage();
+        if(noiseCheck!=null || (string)sent.Last()["op"]!="noiseCancel" || (string)sent.Last()["ticket"]!=left)
+            throw new InvalidOperationException("Leaving noise check");
+    }
+
     // Exercised by package-check without touching a real profile, hotkeys, or clipboard.
     void PreviewExtras(string directory, Map fixture)
     {
@@ -94,7 +200,22 @@ internal sealed partial class Panel
         string rootDir=System.IO.Path.Combine(directory,"profile-"+Guid.NewGuid().ToString("N"));
         string file=System.IO.Path.Combine(rootDir,"recent.dpapi");
         journal=new Journal(rootDir);
+        var learningDir=System.IO.Path.Combine(rootDir,"personal-v1");
+        learning=new Learning(learningDir);
+        ReadPrompt(rootDir);
+        if(String.IsNullOrWhiteSpace(factoryPrompt) || !ValidTemplate(factoryPrompt) || ValidTemplate("broken\tend") ||
+           !StorePrompt("test local prompt") || Encoding.UTF8.GetString(File.ReadAllBytes(promptPath)).Contains("test local prompt"))
+            throw new InvalidOperationException("Prompt validation or persistence");
+        personalPrompt="";
+        ReadPrompt(rootDir);
+        if(personalPrompt!="test local prompt" || !StorePrompt(null) || File.Exists(promptPath))throw new InvalidOperationException("Prompt revert");
+        journal.Denoise=true; journal.Preferences();
+        if(!new Journal(rootDir).Denoise)throw new InvalidOperationException("Audio preference");
+        journal.Denoise=false; journal.Preferences();
         try {
+            CorrectionWatch.SelfTest();
+            LearningTests.Run(rootDir);
+            CheckPersonal();
             var now=DateTime.UtcNow;
             for(int i=0;i<21;i++) journal.Add(new Entry{At=now.Ticks,Raw="test-raw-"+i,Text="Hello!"});
             if(journal.Failed || journal.Items.Count!=20 || !File.Exists(file) ||
@@ -232,7 +353,8 @@ internal sealed partial class Panel
                 if(!setup)throw new InvalidOperationException("Wait for the main state before leaving setup");
                 Update(main);save("transfer-paused-"+id);
                 if(setup || transfer==null || transfer.Initial || Get<StackPanel>("Controls").IsEnabled ||
-                   !Get<TextBox>("Pad").IsEnabled || Get<StackPanel>("MainTransfers").Children.Count!=1)
+                   !Get<TextBox>("Pad").IsEnabled || !Button("PadRecord").IsEnabled ||
+                   Get<StackPanel>("MainTransfers").Children.Count!=1)
                     throw new InvalidOperationException("Background transfer disabled dictation");
                 job["phase"]="cancelled";Receive(job);
                 if(transfer!=null || !Get<StackPanel>("Controls").IsEnabled)
@@ -244,14 +366,23 @@ internal sealed partial class Panel
                 if(id=="en" && Label("EditKey").Text!="Right Alt") throw new InvalidOperationException("Language");
                 VoiceStatus("",false);
                 var scroll=Get<ScrollViewer>("MainBody");
-                Get<Expander>("ModelPane").IsExpanded=true;
                 Get<Expander>("ModelLibrary").IsExpanded=false;
-                Tab(false);scroll.ScrollToTop();save("main-"+id);
+                Tab(false);MarkSection("Home");scroll.ScrollToTop();save("main-"+id);
+                CheckStudioLayout(root,id,save);
+                ShowModels();save("models-"+id);
                 if(!Object.Equals(Button("SpeechSense").Tag,"172 MB") || Button("Speech06").Tag!=null ||
                    !Button("Four").IsEnabled || Get<StackPanel>("PlanOverview").Children.Count!=3)
                     throw new InvalidOperationException("Model availability");
-                SettingsPage();save("settings-"+id);ClosePage();
-                Get<Expander>("ModelLibrary").IsExpanded=true;
+                SettingsPage();save("settings-"+id);
+                noiseCheck.Status.Text="-42 dBFS  ·  "+NoiseCheck.Advice("hum",60);
+                noiseCheck.Status.Visibility=Visibility.Visible;
+                save("noise-"+id);CheckNoise();
+                LearningPage();save("learning-"+id);ClosePage();
+                PromptPage();save("prompt-"+id);ClosePage();
+                LearningReport();save("report-"+id);ClosePage();
+                LearningCheckPage();save("learncheck-"+id);ClosePage();
+                LearningFeedbackPage();save("feedback-preview-"+id);ClosePage();
+                ShowModels();Get<Expander>("ModelLibrary").IsExpanded=true;
                 root.UpdateLayout();scroll.ScrollToBottom();save("library-"+id);
                 Tab(true);root.UpdateLayout();scroll.ScrollToBottom();save("api-"+id);
                 Update(constrained);Tab(false);
@@ -259,11 +390,26 @@ internal sealed partial class Panel
                    Button("Speech06").IsEnabled || Button("Speech17").IsEnabled || !Label("Status").Text.Contains("SenseVoice"))
                     throw new InvalidOperationException("Low VRAM combinations");
                 if(id=="zh"){root.UpdateLayout();scroll.ScrollToBottom();save("constrained-zh");}
-                History();save("history-"+id);ClosePage();
+                History();save("history-"+id);
+                if(section!="Journal")throw new InvalidOperationException("History navigation");
+                if(id=="zh"){
+                    var record=Get<StackPanel>("WorkspaceBody").Children.OfType<Border>().Last();
+                    var historyItem=(StackPanel)record.Child;
+                    var actions=(DockPanel)historyItem.Children[0];
+                    var more=(Button)actions.Children[0];
+                    if(historyItem.Children[2].Visibility!=Visibility.Collapsed)throw new InvalidOperationException("History detail default");
+                    more.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    if(historyItem.Children[2].Visibility!=Visibility.Visible)throw new InvalidOperationException("History disclosure");
+                    save("history-detail-zh");
+                }
+                ClosePage();
                 Welcome(data);
             }
             if(new Journal(rootDir).Language!="ja")throw new InvalidOperationException("Preferences");
         } finally {
+            StopLearningWatch();
+            learning.Clear();
+            if(Directory.Exists(learningDir))Directory.Delete(learningDir);
             foreach(string name in new[]{"interface.json","recent.dpapi"})File.Delete(System.IO.Path.Combine(rootDir,name));
             if(Directory.Exists(rootDir))Directory.Delete(rootDir);
         }

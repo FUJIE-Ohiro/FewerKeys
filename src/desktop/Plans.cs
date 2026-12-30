@@ -151,8 +151,10 @@ internal sealed partial class Panel
             useCase.Margin=new Thickness(0,2,0,3);useCase.Foreground=Brush("#586964");
         }
         if(main && s=="sense")Line(copy,SenseHint(),13);
-        var status=Line(action,PlanCost(row),13);
-        status.HorizontalAlignment=HorizontalAlignment.Center;
+        if(!active){
+            var status=Line(action,PlanCost(row),13);
+            status.HorizontalAlignment=HorizontalAlignment.Center;
+        }
         if(active) {
             var current=Line(action,P("✓  正在使用","✓  In use","✓  使用中"),15);
             current.FontWeight=FontWeights.SemiBold;current.Foreground=Brush("#09684C");
@@ -292,8 +294,10 @@ internal sealed partial class Panel
         Get<Grid>("LegacyHardware").Visibility=Visible(!plans);
         Label("Advice").Visibility=Visible(!plans);
         if(!plans)return;
-        Get<Expander>("ModelPane").Header=P("模型与服务","Models and services","モデルとサービス")+
-            P("   ·   当前使用  ","   ·   In use  ","   ·   使用中  ")+PairName(speechSize,size);
+        var recommended=PlanRows(state,"items").FirstOrDefault(r=>Object.Equals(r["id"],((Map)state["plans"])["recommended"]));
+        bool active=recommended!=null && Object.Equals(recommended["speech"],speechSize) && Object.Equals(recommended["editor"],size);
+        Label("CurrentPair").Text=P("正在使用   ","In use   ","使用中   ")+PairName(speechSize,size);
+        Label("CurrentPair").Visibility=Visible(!active);
         foreach(var name in new[]{"Four","Seven","Fourteen","Raw"}) {
             var key=name=="Four"?"4b":name=="Seven"?"7b":name=="Fourteen"?"14b":"raw";
             var row=Combination(state,speechSize,key);

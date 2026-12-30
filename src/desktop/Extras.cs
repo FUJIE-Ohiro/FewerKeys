@@ -33,8 +33,13 @@ internal sealed partial class Panel
 
     void BindExtras()
     {
-        Button("Preferences").Click+=delegate { if(settingsOpen) ClosePage(); else SettingsPage(); };
-        Button("Journal").Click+=delegate { if(historyOpen) ClosePage(); else History(); };
+        window.IsVisibleChanged+=delegate { if(!window.IsVisible)CancelNoiseCheck(); };
+        window.StateChanged+=delegate { if(window.WindowState==WindowState.Minimized)CancelNoiseCheck(); };
+        Button("LearningState").Click+=delegate{
+            if(!LearningActive)LearningPage();else LearningReport();
+        };
+        Button("Preferences").Click+=delegate { SettingsPage(); };
+        Button("Journal").Click+=delegate { History(); };
         Button("Redo").Click+=delegate { Rewrite(current); };
         Button("Maximize").Click+=delegate { ToggleMax(); };
         var locale=Get<ComboBox>("Locale");
@@ -51,8 +56,11 @@ internal sealed partial class Panel
     }
     void BeginExtras()
     {
-        journal=new Journal(System.IO.Path.Combine(Environment.GetEnvironmentVariable("LOCALVOICE_HOME") ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LocalVoice"),"data"));
-        Get<Expander>("ModelPane").IsExpanded=false;
+        string dataDir=System.IO.Path.Combine(Environment.GetEnvironmentVariable("LOCALVOICE_HOME") ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LocalVoice"),"data");
+        journal=new Journal(dataDir);
+        ReadPrompt(dataDir);
+        learning=new Learning(System.IO.Path.Combine(dataDir,"personal-v1"));
+        window.Activated+=delegate{PersonalNotice();};
         Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Collapsed;
         ChangeLanguage(journal.Language);
         Get<ScrollViewer>("MainBody").Visibility=Get<Border>("Footer").Visibility=Visibility.Collapsed;
@@ -78,7 +86,7 @@ internal sealed partial class Panel
         Get<ComboBox>("Locale").SelectedIndex=id=="en"?1:id=="ja"?2:0;
         choosing=false;
         if(journal!=null && (journal.Language!=id || welcoming) && !journal.Failed){journal.Language=id;journal.Preferences();}
-        L.Language=id; L.Refresh();
+        L.Language=id; L.Refresh();DrawRail(); RefreshLearningStatus();
         if(lastState!=null) VoiceStatus("",false);
         feedback.Stop();
         window.Title=BrandName;
@@ -93,7 +101,7 @@ internal sealed partial class Panel
             bool api=Get<StackPanel>("ApiPanel").Visibility==Visibility.Visible;
             Update(lastState); if(api) Tab(true);
             if(lastText!=null) ShowResult(lastText,hasSuggestion?null:otherText,hasSuggestion?otherText:null,false,needsPreview);
-            if(settingsOpen) SettingsPage(); else if(historyOpen) History();
+            if(section=="Personal")LearningPage();else if(settingsOpen) SettingsPage(); else if(historyOpen) History();
         }
     }
     void TrayMenu()
@@ -110,14 +118,17 @@ internal sealed partial class Panel
     }
     void Open() { window.Show();if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;window.Activate(); }
     void ToggleMax() {window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
-    void ExitNow() {Send(new {op="quit"});Quit();}
+    void ExitNow() {RemoveNoiseCheck();Send(new {op="quit"});Quit();}
     void ShutdownExtras()
     {
+        RemoveNoiseCheck();
+        StopLearningWatch();
         if(tray!=null) { tray.Visible=false;tray.Dispose();tray=null; }
         StopHint(); expiry.Stop(); HideBubble(); Delivery.RestoreClipboard();
     }
     void ForgetCurrent()
     {
+        StopLearningWatch();
         ClearResult(); current=null;target=null;padSnapshot=null;HideBubble();
     }
     void Expire()
@@ -160,6 +171,10 @@ internal sealed partial class Panel
     bool Restore()
     {
         if(current==null || current.Raw==current.Text)return false;
+        if(learnedHit && countedEntry==current && LearningActive)
+            learning.Track(AllowedHere()?learningApp:null,takeDay,"dismissedHit");
+        StopLearningWatch();
+        CountLocal("undo");
         bool ok=ReplaceCurrent(current.Raw);
         if(ok) {
             target=null;padSnapshot=null;
@@ -173,13 +188,15 @@ internal sealed partial class Panel
     {
         if(item==null || editing!=null || listening || setup || welcoming || lastState==null)return;
         if(size=="raw") {
-            Open();ClosePage();Get<Expander>("ModelPane").IsExpanded=true;
+            Open();ShowModels();
             Get<Expander>("ModelLibrary").IsExpanded=true;
             Get<Expander>("ModelLibrary").BringIntoView();
             VoiceStatus(P("请先选择文字模型或启用 API","Choose an editor or enable API first.","先にモデルか API を選択してください"),true);
             return;
         }
         if(size=="api" && !Ask(P("仅将这条原文发送到 ","Send only this transcript to ","この原文だけを送信しますか？ ")+lastState["host"]+" ?"))return;
+        StopLearningWatch();
+        CountLocal("retry");
         replaceRetry=inPlace && item==current && !item.Pending;
         editing=item;ticket=Guid.NewGuid().ToString("N");
         Send(new {op="rewrite",source=item.Raw,ticket=ticket,grant=lastState["grant"]});

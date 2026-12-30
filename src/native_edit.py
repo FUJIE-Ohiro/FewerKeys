@@ -6,6 +6,8 @@ the text transport contract.
 from dataclasses import dataclass
 import re
 
+from config import MODEL_REPOS
+from local_context import MAX_BASE, STYLES, clean_pairs, compose, changes
 from polish import SYSTEM, normalize
 
 
@@ -23,13 +25,20 @@ class Result:
     text: str
     reason: str
     suggestion: str | None = None
+    selected: tuple = ()
+    changed: tuple = ()
+    styled: bool = False
 
 
 def _lines(text):
     return text.replace('\r\n', '\n').replace('\r', '\n').replace('\u2028', '\n').replace('\u2029', '\n')
 
 
-def refine(editor, raw, *, retry=False):
+def valid_prompt(value):
+    return isinstance(value, str) and len(value) <= MAX_BASE and not INVALID.search(_lines(value)) and not re.search(r'<\|.*?\|>', value)
+
+
+def refine(editor, raw, *, retry=False, custom='', hints=(), style='default'):
     if not editor.available:
         return Result(raw, 'transcription-only')
     if not raw.strip() or len(raw) > MAX_INPUT:
@@ -41,7 +50,18 @@ def refine(editor, raw, *, retry=False):
     # Only apply user-configured abbreviation spellings. Never substitute a
     # rule's interpretation of the utterance or send an earlier candidate.
     message = '原话：' + normalize(source) + '\n成稿：'
-    instruction = PROMPT + " 请换一种简洁的表达。" if retry else PROMPT
+    instruction = PROMPT
+    pairs = selected = ()
+    styled = False
+    # Never send a local template, style or vocabulary to an API editor.
+    if getattr(editor, 'size', None) in MODEL_REPOS:
+        if valid_prompt(custom) and custom.strip():
+            instruction = _lines(custom).strip()
+        pairs = clean_pairs(hints)
+        styled = isinstance(style,str) and style in STYLES and style != "default"
+        instruction, selected = compose(instruction, source, pairs, style if styled else 'default')
+    if retry:
+        instruction += ' 请换一种简洁的表达。'
     proposed = editor.propose(message, instruction)
     if not isinstance(proposed, str) or not proposed.strip():
         return Result(raw, 'incomplete')
@@ -53,4 +73,4 @@ def refine(editor, raw, *, retry=False):
     # it available for inspection. There is no word or similarity threshold.
     if len(text) > max(96, 3 * len(source)):
         return Result(raw, 'review', text)
-    return Result(text, 'ok')
+    return Result(text, 'ok', None, selected, changes(source, text, pairs, selected), styled)

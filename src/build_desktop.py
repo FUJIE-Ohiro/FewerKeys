@@ -11,7 +11,7 @@ from config import HOME, ROOT, MAC, FROZEN, VERSION
 
 def windows_version():
     """Map the preview tag to the same numeric PE version in both entry points."""
-    match = re.fullmatch(r'p([0-9]+)\.([0-9]+)(?:\.([0-9]+))?-basic', VERSION)
+    match = re.fullmatch(r'p([0-9]+)(?:\.([0-9]+)(?:\.([0-9]+))?)?-basic', VERSION)
     if not match:
         raise ValueError('Set a numeric Windows product version for this release')
     numbers = tuple(int(part or 0) for part in match.groups()) + (0,)

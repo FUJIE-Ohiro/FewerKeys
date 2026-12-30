@@ -83,13 +83,14 @@ class _Qwen:
             raise RuntimeError(f'语音模型加载失败（{status}），请检查文件和可用显存。')
         self.last_use = time.monotonic()
 
-    def transcribe(self, pcm):
+    def transcribe(self, pcm, hints=()):
         audio = samples(pcm)
         self.load()
         run = _Run()
         self.lib.transcribe_run_params_init(c.byref(run))
-        if self.words:
-            terms = [word.encode('utf-8') for word in self.words[:128] if '\x00' not in word]
+        vocabulary = tuple(hints) + tuple(self.words or ())
+        if vocabulary:
+            terms = [word.encode('utf-8') for word in vocabulary[:128] if '\x00' not in word]
             run.vocabulary = (c.c_char_p * len(terms))(*terms)
             run.count = len(terms)
         ptr = (c.c_float * len(audio)).from_buffer(audio)
@@ -148,7 +149,9 @@ class Recognizer:
     def load(self):
         self._engine.load()
 
-    def transcribe(self, pcm):
+    def transcribe(self, pcm, hints=()):
+        if hints and self._engine is self._qwen:
+            return self._qwen.transcribe(pcm, hints=hints)
         return self._engine.transcribe(pcm)
 
     def release_idle(self, now, seconds):

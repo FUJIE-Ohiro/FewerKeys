@@ -1,14 +1,20 @@
-FewerKeys · 随口写 · こえうち · P8.3 Basic  ·  Windows x64
+FewerKeys · 随口写 · こえうち · P12 Basic  ·  Windows x64
 简体中文   /   English   /   日本語
 
 简体中文
 本版未签名。请先用发布页的 SHA256SUMS.txt 核对 ZIP。
 升级前请在系统托盘退出旧版。将 ZIP 全部解压到新目录，保留 _internal 文件夹。
-打开 FewerKeys.exe。
-无需安装 Python。首次打开选择简体中文，再根据硬件推荐选择模式。
-第一次使用，确认推荐卡上的组合和下载量，点「下载并开始使用」。只会获取缺少的组件。
+打开 FewerKeys.exe，无需安装 Python。选择简体中文，核对推荐组合和下载量，点「下载并开始使用」。
 语音识别就绪后可点「先用原文，后台继续」，用右 Ctrl 输入。稍后再装文字模型可选「暂不下载」。
-下载时会请求系统暂缓自动睡眠。合盖或手动休眠仍可能中断。可暂停、继续下载，失败后点「重试」。服务器不支持续传时可能从头下载。
+
+先试一句
+在「听写」点麦克风，说完再点一次。结果显示在试写框。录音时切换页面或隐藏窗口会取消本次试写。
+在其他应用里，先点输入框。轻按右 Alt 开始，结束再按一次。右 Ctrl 只转写，Esc 取消。
+「历史记录」可以复制成稿。展开「详情」可对照原文、重新整理或删除。
+关闭主窗口后仍可听写。要完全退出，请右键单击托盘图标，选择退出。
+
+模型与下载
+只下载缺少的组件。下载时会请求系统暂缓自动睡眠。合盖或手动休眠仍可能中断。可暂停、继续下载，失败后点「重试」。服务器不支持续传时可能从头下载。
 4B、7B、14B 文字模型可从 Hugging Face 自动或手动切换到 ModelScope。Qwen3-ASR 来自 Hugging Face，SenseVoice 和运行库来自 GitHub。
 「导入本地模型」只接受与模型库大小和 SHA-256 一致的 5 种 GGUF（Qwen3-ASR 0.6B、1.7B 和上述 3 个文字模型）。缺少的运行库仍需联网下载。
 标准智能用 Qwen3-ASR 0.6B 识别，Qwen3 4B 整理。省显存智能把识别交给 CPU 上的 SenseVoice Small，仍用 4B 整理。
@@ -16,19 +22,30 @@ FewerKeys · 随口写 · こえうち · P8.3 Basic  ·  Windows x64
 打开「模型与服务 → 其他组合」可随时换一套。想单独换模型或接入 API，展开「模型库与个人 API」。
 推荐会参考硬件和当前空闲显存。重新检测不会替你切换，也不会下载模型。
 语音始终在本机识别。选用个人 API 并确认后，待整理的文字会发给你指定的服务商，可能收费。
-将光标放到输入框，轻按右 Alt 开始，说完再按一次。右 Ctrl 只转写，Esc 取消。
+
+快捷键与输入
 进入「设置 → 听写快捷键」，点击键帽，按下想用的单键或组合键，全部松开后点「应用」。
 例如 Ctrl+Shift+J。两个快捷键须不同。Esc、切换窗口或等待 15 秒可取消录入。避免占用常用键。
 保留普通打字、复制粘贴和部分系统快捷键。输入异常可看「设置 → 输入诊断」，最近 5 次状态仅在内存保留。
 Windows 接收请求后仍需确认目标应用里是否出现文字，避免重复粘贴。
-浮窗从左到右为恢复原文、重新整理、复制结果、复制原文、历史、关闭。
+浮窗可恢复原文、重新整理、复制结果或原文，以及查看历史。
 每段 90 秒，最后 15 秒变色提醒，到时自动转写。圆环转动表示识别，星光闪动表示整理。
 金色叠层图标表示本地模型正在加载。若提示首尾可能没录全，请在按键后和结束前各停顿约 1 秒。两类提示可在设置中分别关闭或恢复。
 录音条随麦克风音量起伏。请保持输入焦点。未自动输入时，确认已输入的内容，再从浮窗复制结果或原文。
 「设置 → 输入方式」默认优先粘贴。临时占用时会短暂等待。剪贴板有图片、文件或富文本时，保留原内容并在能确认原输入框时尝试逐字输入。
 漏字、重复或标点异常时，可试「仅整段粘贴」。无法粘贴时换成「逐字输入」。
 历史记录默认仅在本机加密保存最近 20 条文字，24 小时后清理，不保存录音。
-可在“设置”里关闭或调整。关闭主窗口会留在托盘，右键托盘图标可退出。
+在「设置 → 历史保留期限」可调整期限或选择「不记录」。
+「设置 → 麦克风与降噪」可自测环境噪音。保持安静 3 秒，按建议调整。50/60 Hz 电源嗡声过滤默认关闭。
+
+个性化（可选）
+「个性化 → 我的提示词」可试写、修改或还原基础模板。保存后用于本地 AI 整理，API 仍用基础模板。
+新用户的本机学习默认关闭。开启后仅在试写框和你选择的应用中学习。应用可多选，授权浏览器会涵盖所有网站。
+本地听写结束后，最多用 20 秒核对新输入片段的修改。无法确认范围会跳过。只在句末续写不会生成词条。
+同一应用改过 3 次，词条还要有 2 种语境，才可在「候选与规则」确认。确认后默认按语境建议，固定替换需另选。
+浮窗小旗可标记本次问题，再点撤销。圆点可取消本次学习，橡皮可撤销能定位的个人纠正。悬停可看当前操作。
+学习数据与历史分开加密保存在本机。「本机报告」可核对识别到的修改次数。反馈不会自动上传，包含词表的备份是明文。
+「备份、清空与撤销授权」中清空学习数据也会删除自定义提示词。已导出的文件和听写历史需另行处理。
 
 English
 This build is unsigned. Check the ZIP against SHA256SUMS.txt from the release page.
@@ -37,6 +54,15 @@ Keep _internal beside FewerKeys.exe.
 Run FewerKeys.exe. Python is included. Choose English on the first screen.
 Check the recommendation and download size. Only missing files are downloaded after you choose a setup.
 Once speech is ready, select Dictate now, download in background or Skip for now. Use Right Ctrl for verbatim input.
+
+Try dictation
+In Dictate, click the microphone to start and click again to finish. The result goes to the pad.
+Leaving the page or hiding the window while recording cancels the take.
+In another app, focus a text field. Tap Right Alt to start and again to finish. Use Right Ctrl for verbatim text and Esc to cancel.
+In History, copy the result or open Details to see the original, rewrite or delete a record.
+Closing the window keeps the app running. To quit, right-click the tray icon and choose Quit.
+
+Models and downloads
 Downloads request a temporary hold on automatic sleep. Closing the lid or putting the PC to sleep may still interrupt them.
 Use Pause, Resume or Retry. A server without resume support may require a fresh download.
 Only the 4B, 7B and 14B editors can switch from Hugging Face to ModelScope automatically or manually.
@@ -45,27 +71,40 @@ Import model checks file size and SHA-256 for five supported GGUF files (Qwen3-A
 You still need internet access to download missing runtimes.
 Standard AI uses Qwen3-ASR 0.6B and Qwen3 4B. Low-VRAM AI uses SenseVoice Small on the CPU with the same editor.
 Light dictation runs SenseVoice without editing. A larger 1.7B speech model is optional.
-Open Models and services to switch setups. Expand Model library and your API to choose individual models or configure an API.
+Open Models to switch setups. Expand Model library and your API to choose individual models or configure an API.
 Checking the hardware again does not change your selection or download files.
-Desktop audio stays on your PC. Cloud sends only text to your chosen provider for editing. Fees may apply.
-Focus a text field. Tap Right Alt to start and again to finish. Use Right Ctrl
-for verbatim text and Esc to cancel. In Settings, open Dictation shortcuts and click a key.
+Desktop audio stays on your PC. API editing sends the text for editing to your chosen provider. Fees may apply.
+
+Shortcuts and input
+In Settings, open Dictation shortcuts and click a key.
 Press and release a key or combination such as Ctrl+Shift+J, then choose Apply.
 Use different shortcuts. Esc, changing windows or waiting 15 seconds cancels capture.
 Typing keys and some system and clipboard shortcuts are protected. Check Input diagnostics
 in Settings for the last five status codes, kept only in memory. Check the target before retrying.
-The toolbar offers restore, rewrite,
-copy result, copy original, history and dismiss. Block paste is preferred.
+The toolbar lets you restore the original, rewrite, copy either version and open History.
 Amber layers mean a local model is loading. If speech may be cut off, pause for a second before speaking and before stopping. Both hints can be toggled in Settings.
 Recording stops at 90 s. The timer changes color with 15 s left. A ring means transcription and a star means editing.
 The bar shows microphone level. Keep focus in the original field. If insertion fails,
 check the field before copying the result or transcript from the toolbar.
 Prefer paste waits briefly if the clipboard is busy. It preserves images, files and rich text
 and tries typing when the original field can be verified.
-In Settings, select Paste only to disable this fallback. If an app blocks pasting, select Type character by character.
-History keeps up to 20 texts encrypted locally for 24 hours by default. No audio
-is saved. Adjust retention or turn it off in Settings. Closing the main window
-keeps the app running. Right-click the tray icon and choose Quit to stop it.
+In Settings, select Paste only to disable this fallback. If an app blocks pasting, select Type each character.
+History keeps up to 20 texts encrypted locally for 24 hours by default. No audio is saved.
+In Settings, change Keep dictation history or turn it off.
+In Settings → Microphone and noise reduction, start a noise check and stay quiet for 3 seconds.
+The optional filter for steady 50/60 Hz hum is off by default.
+
+Personalize (optional)
+In Personalize → My prompt, edit, test or restore the basic prompt. Save to apply it to local AI editing. API editing uses the default.
+Local learning starts off on a new profile. Once enabled, it covers the pad and apps you allow. You can select several apps at once.
+Allowing a browser covers all its sites. For up to 20 seconds after local dictation the app checks edits to the inserted text.
+It skips uncertain ranges. Appending text alone does not create a word entry.
+After 3 corrections in one app, open Candidates and rules to review. Word entries also need 2 distinct contexts.
+Approved words are contextual hints by default. Fixed replacement requires separate approval.
+Click the flag to mark a problem locally and again to undo. When available, the dot cancels learning for this take
+and the eraser undoes a specific personal correction. Hover to see which action is available.
+Learning data is encrypted separately from history. Use Local report to check how many edits were detected. Feedback is never sent automatically.
+Word list backups are unencrypted. Clearing learning data also removes custom prompts. History and exported files remain.
 
 日本語
 この版は未署名です。配布ページの SHA256SUMS.txt と ZIP を照合してください。
@@ -74,6 +113,15 @@ _internal フォルダーは移動しないでください。
 FewerKeys.exe を開き、最初に日本語を選びます。Python のインストールは不要です。
 推奨構成とダウンロード量を確認してから開始します。不足分だけを取得します。
 音声認識の準備ができたら「原文入力を始め、取得を続ける」または「今はスキップ」を選び、右 Ctrl で入力できます。
+
+まず一言
+「音声入力」でマイクをクリックし、話し終えたらもう一度クリックします。結果は試し入力欄に表示されます。
+録音中にページを移動したりウィンドウを隠したりすると、今回の録音はキャンセルされます。
+他のアプリでは入力欄にカーソルを置き、右 Alt で開始、もう一度押して終了します。右 Ctrl は原文入力、Esc はキャンセルです。
+「履歴」で結果をコピーできます。「詳細」では原文の確認、再整理、削除ができます。
+画面を閉じても音声入力は使えます。完全に終了するにはトレイのアイコンを右クリックし、「終了」を選びます。
+
+モデルとダウンロード
 取得中は自動スリープの抑制を要求します。ふたを閉じたり手動でスリープにしたりすると中断する場合があります。
 一時停止、再開、再試行ができます。配信元が途中再開に対応していないと、最初から取得する場合があります。
 4B・7B・14B の編集モデルのみ、Hugging Face から ModelScope に自動または手動で切り替えられます。
@@ -82,16 +130,16 @@ Qwen3-ASR は Hugging Face、SenseVoice とランタイムは GitHub から取�
 不足するランタイムの取得にはネット接続が必要です。
 標準 AI は Qwen3-ASR 0.6B と Qwen3 4B を使います。省 VRAM では音声認識に CPU 版 SenseVoice Small を使います。
 軽量入力は SenseVoice で文字起こしのみ行います。大きい 1.7B 音声モデルにも変更できます。
-「モデルとサービス」で構成を切り替えられます。モデルライブラリで個別のモデルや自分の API を選択できます。
+「モデル」で構成を切り替えられます。モデルライブラリで個別のモデルや自分の API を選択できます。
 再検出だけでは、構成の変更もダウンロードも行いません。音声認識は常に端末内で行います。
 クラウドでは指定した事業者に整理対象の文章だけを送ります。料金がかかる場合があります。
-入力欄をクリックし、右 Alt を押して録音を始め、もう一度押して終了します。
-右 Ctrl は原文入力、Esc はキャンセルです。「設定 → 音声入力キー」でキーをクリックして、
+
+ショートカットと入力
+「設定 → 音声入力キー」でキーをクリックして、
 希望するキーまたは組み合わせ（例 Ctrl+Shift+J）を押し、すべて離してから「適用」を押します。
 Esc、ウィンドウの切り替え、15 秒の経過でキャンセルします。文字やコピーに使う一部のキーは保護されます。
 設定の「入力診断」で直近 5 件の状態を確認できます。メモリー内だけに保持します。再送前に入力先を確認してください。
-ツールバーには左から原文復元、再整理、
-結果コピー、原文コピー、履歴、閉じるが並びます。初期設定は「貼り付け優先」です。
+ツールバーでは原文に戻す、再整理、結果や原文のコピー、履歴の表示ができます。初期設定は「貼り付け優先」です。
 金色のレイヤーはモデルの読み込み中です。録音の冒頭や末尾が欠けた場合は、話す前後に1秒ずつ間を空けてください。各ヒントは設定から変更できます。
 録音は90秒で終了し自動認識します。残り15秒で色が変わります。回転するリングは認識、星は整理を示します。
 音量バーはマイクの音量に反応します。元の入力欄から移動しないでください。
@@ -100,5 +148,18 @@ Esc、ウィンドウの切り替え、15 秒の経過でキャンセルしま�
 クリップボードに画像やファイル、書式付きテキストがある場合、内容を保持し、元の入力欄を確認できたときに文字入力を試みます。
 自動切り替えを避けたい場合は、設定の入力方法で「一括貼り付けのみ」を選びます。貼り付けできない場合は「一文字ずつ入力」をお試しください。
 履歴は初期設定で最新 20 件の文字を端末内に暗号化して 24 時間保存します。音声は保存しません。
-「設定」で保存期間の変更や無効化ができます。画面を閉じても動作を続けます。
-完全に終了するにはトレイのアイコンを右クリックし、「終了」を選びます。
+「設定 → 履歴の保存期間」で期間を変更するか、「保存しない」を選べます。
+「設定 → マイクとノイズ軽減」で「環境音を測る」を押し、3 秒間静かにしてください。
+一定の 50/60 Hz のハム音を軽減する機能は初期設定ではオフです。
+
+個人設定（任意）
+「個人設定 → マイプロンプト」で初期版の編集・試用・復元ができます。保存すると端末内の AI 整理に反映されます。API は初期版を使います。
+端末内の学習は初期設定でオフです。オンにすると試し入力欄と許可したアプリで学習します。アプリは複数選択できます。
+ブラウザの許可は全サイトが対象です。端末内で音声入力した直後の修正を最長 20 秒間確認します。
+範囲を特定できない場合はスキップします。末尾への追記だけでは語句の候補は作りません。
+同じアプリで 3 回修正すると「候補とルール」で承認できます。語句には 2 種類の文脈も必要です。
+承認した語句は文脈に応じた候補になります。固定置換には別途承認が必要です。
+旗で問題を記録し、もう一度押すと取り消せます。丸印で今回の学習を、消しゴムで特定の個人修正を取り消せます。
+利用できる操作はカーソルを合わせて確認できます。
+学習データは履歴と別に端末内で暗号化されます。「端末内レポート」で検出された修正回数を確認できます。フィードバックの自動送信はありません。
+語彙を含むバックアップは暗号化されません。学習データの消去でカスタムプロンプトも消えます。履歴と書き出したファイルは残ります。

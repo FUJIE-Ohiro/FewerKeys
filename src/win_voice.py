@@ -560,12 +560,35 @@ class VoiceIO:
     def start(self):
         self.hotkeys.start()
 
-    def begin(self):
+    def sample_noise(self, cancelled, started):
+        """One short local meter run. No destination, hotkey capture or ASR."""
+        with self.lock:
+            if self.capture is not None or cancelled():
+                return None
+            probe = _Capture(self.mm)
+            try:
+                probe.start()
+                until = time.monotonic() + 3.0
+                if cancelled() or not started():
+                    return None
+                while not cancelled():
+                    left = until - time.monotonic()
+                    if left <= 0:
+                        return probe.finish()
+                    probe.poll_level()
+                    time.sleep(min(left, .04))
+                return None
+            finally:
+                if probe.device:
+                    probe.close()
+
+    def begin(self, *, panel_only=False):
         with self.lock:
             if self.capture is not None:
                 raise RuntimeError('已经在录音。')
             self.target = None
-            target = _target(self.ui)
+            # A button-initiated take never owns a foreground destination.
+            target = None if panel_only else _target(self.ui)
             self.delivery_problem = None if target else 'start'
             self.escape = _Hotkeys(self.ui, _ESCAPE, self.callback)
             try:

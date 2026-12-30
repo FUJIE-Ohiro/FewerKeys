@@ -38,6 +38,21 @@ class PanelTransitions(unittest.TestCase):
     def finish(self):
         self.app.configure(self.app.commands.get(timeout=5))
 
+    def test_draft_template_local_trial_only(self):
+        app = self.app
+        frame = dict(op='tryTemplate', ticket='trial', source='合成测试',template='私人模板')
+        editor = Mock(size='api')
+        app.session.current = editor
+        app.configure(frame)
+        editor.propose.assert_not_called()
+        self.assertNotIn('text', app.panel.send.call_args.args[0])
+        editor.size='4b'
+        editor.propose.return_value='合成测试。'
+        app.configure(frame)
+        self.assertEqual(app.panel.send.call_args.args[0],dict(op='templateResult',ticket='trial',text='合成测试。'))
+        editor.propose.assert_called_once()
+        self.assertEqual(editor.propose.call_args.args[1], '私人模板')
+
     def test_panel_names_right_modifiers(self):
         state = self.app.session.state()
         self.assertEqual((state['editKey'], state['rawKey']), ('右 Alt', '右 Ctrl'))

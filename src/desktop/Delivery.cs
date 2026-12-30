@@ -11,7 +11,7 @@ using System.Windows.Automation.Text;
 using System.Windows.Threading;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 
-internal sealed class Delivery
+internal sealed partial class Delivery
 {
     [StructLayout(LayoutKind.Sequential)]
     struct Focus { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public int x,y,r,b; }

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+from uuid import UUID
 
 # Select our profile before importing any module that reads preferences. An old
 # LOCALVOICE_HOME exported by the preview launcher must not redirect Native.
@@ -25,7 +26,8 @@ from desktop_bridge import Desktop
 from download_job import Job
 from dictation import Dictation
 import plans
-from native_edit import refine
+from noise_check import analyze_noise
+from native_edit import refine, valid_prompt
 from native_assets import SIZES, prepare, ready, selected, speech_bytes, speech_state, switch_speech, weights
 from native_speech import Recognizer
 from session import Session, local_editor, saved_model
@@ -122,6 +124,7 @@ class Application:
         self.edit_lock = threading.Lock()
         self.accept_keys = threading.Event()
         self.picking = threading.Event()
+        self.noise_probe = None
 
     def stopped(self):
         return self.quit.is_set() or not self.panel.ready.is_set()
@@ -132,12 +135,74 @@ class Application:
             self.quit.set()
         elif op == 'retry':
             self.commands.put(dict(op='transfer', action='retry'))
+        elif op == 'padRecord':
+            self.queue_pad_record(message)
         elif op != 'ready':
+            if op in ('noiseCheck', 'noiseCancel'):
+                # The pipe reader can cancel a queued probe or an active one,
+                # without waiting for the serial audio worker to become free.
+                ticket = message.get('ticket')
+                if not isinstance(ticket, str) or not 0 < len(ticket) <= 64:
+                    return
+                prior = self.noise_probe
+                if prior and (op == 'noiseCheck' or prior[0] == ticket):
+                    prior[1].set()
+                if op == 'noiseCancel':
+                    return
+                flag = threading.Event()
+                self.noise_probe = ticket, flag
+                self.commands.put(dict(op=op, ticket=ticket, flag=flag, expiry=time.monotonic()+1.5))
+                return
             if op == 'shortcutPick':
                 self.picking.set()  # gate the handoff to the worker as well
             elif op == 'shortcutCancel':
                 self.picking.clear()
             self.commands.put(message)
+
+    def queue_pad_record(self, message):
+        ticket, action = message.get('ticket'), message.get('action')
+        if not isinstance(ticket, str) or len(ticket) > 64:
+            return
+        try:
+            token = UUID(ticket)
+            valid = token.int and ticket.lower() in (token.hex, str(token))
+        except ValueError:
+            valid = False
+        if not valid or action not in ('start', 'stop', 'cancel'):
+            return self.panel.send(dict(op='padRejected', ticket=ticket))
+        # The reader stays live while the single worker is unavailable. Do not
+        # defer opening the microphone until setup, a probe or inference ends.
+        if action == 'start' and (not self.accept_keys.is_set() or self.picking.is_set()
+                                  or self.voice.recording or self.session.pending):
+            return self.panel.send(dict(op='padRejected', ticket=ticket))
+        if action == 'cancel' and hasattr(self, 'voice'):
+            # ASR can hold the worker for seconds. Mark only this take so a
+            # cancellation received during ASR can still prevent an API call.
+            capture = self.voice.recording
+            if capture and capture.pad_ticket == ticket:
+                capture.pad_cancelled = True
+        self.commands.put(dict(op='padRecord', ticket=ticket, action=action,
+                               grant=message.get('grant'), expiry=time.monotonic() + 1.5,
+                               speech=self.session.speech_size if action == 'start' else None))
+
+    def pad_record(self, message):
+        ticket, action = message['ticket'], message['action']
+        capture = self.voice.recording
+        if action == 'start':
+            # Bind a click to the provider the panel actually displayed.
+            grant = message.get('grant')
+            if (capture or self.picking.is_set() or self.session.pending
+                    or message['expiry'] < time.monotonic() or self.stopped()
+                    or message['speech'] != self.session.speech_size
+                    or ((grant is not None or self.session.current.size == 'api')
+                        and grant != self.session.grant)):
+                return self.panel.send(dict(op='padRejected', ticket=ticket))
+            self.voice.press('edit', pad_ticket=ticket)
+        elif capture and capture.pad_ticket == ticket:
+            if action == 'stop':
+                self.voice.finish()
+            elif action == 'cancel':
+                self.voice.press('cancel')
 
     def hotkey(self, key):
         if self.accept_keys.is_set() and not self.picking.is_set():
@@ -270,7 +335,7 @@ class Application:
                     if editor.size in MODEL_REPOS:
                         self.voice.prepare_editor(editor)
                         self.voice.notify('editing', '正在本机整理…')
-                    result = refine(editor, source, retry=True)
+                    result = refine(editor, source, retry=True, custom=self.voice.custom_prompt)
                     answer.update(reason=result.reason, text=result.suggestion or result.text)
                     if editor.size != 'api':
                         self.activity.edited(time.monotonic())
@@ -353,12 +418,64 @@ class Application:
         session.refresh()
         return send(session.state(note or warning))
 
+    def try_template(self, message):
+        # Local-only dry run. Never deliver the result or write dictionary/history.
+        reply = dict(op='templateResult', ticket=message.get('ticket'))
+        editor = self.session.current
+        sample = message.get('source')
+        template = message.get('template')
+        if (not self.voice.recording and editor.size in MODEL_REPOS and editor.available and
+                isinstance(sample, str) and 0 < len(sample) <= 240 and valid_prompt(template) and
+                template.strip() and self.voice._permit_editor(editor)):
+            try:
+                self.voice.settle()
+                answer = refine(editor, sample, custom=template)
+                self.activity.edited(time.monotonic())
+                if answer.reason == 'ok':
+                    reply['text'] = answer.text
+            except Exception:
+                editor.close()
+        return self.panel.send(reply)
+
+    def noise_check(self, message):
+        ticket, flag = message['ticket'], message['flag']
+        reply = dict(op='noiseResult', ticket=ticket, kind='cancelled', level=-96, humHz=0)
+
+        def cancelled():
+            return flag.is_set() or self.stopped()
+
+        def started():
+            return self.panel.send(dict(op='noiseStarted', ticket=ticket))
+
+        if (self.voice.recording or self.session.pending or self.picking.is_set() or
+                message['expiry'] < time.monotonic()):
+            reply['kind'] = 'busy'
+        elif not cancelled():
+            try:
+                audio = self.io.sample_noise(cancelled, started)
+                if audio is not None and not cancelled():
+                    reply.update(analyze_noise(audio))
+            except Exception:
+                reply['kind'] = 'error'
+        if not self.stopped():
+            return self.panel.send(reply)
+
     def configure(self, message):
         if message.get('op') in ('transfer', 'transferDone'):
             return self.transfer(message)
         if self.job and message.get('op') in ('speech', 'local', 'plan', 'download', 'downloadSpeech', 'confirm'):
             return self.job.redraw()
         send = self.panel.send
+        if message.get('op') == 'padRecord':
+            return self.pad_record(message)
+        if message.get('op') == 'noiseCheck':
+            return self.noise_check(message)
+        if message.get('op') == 'tryTemplate':
+            return self.try_template(message)
+        if message.get('op') == 'writingOptions':
+            return self.voice.writing_options(message)
+        if message.get('op') == 'speechHints':
+            return self.voice.speech_hints(message)
         if message.get('op') == 'shortcutPick':
             return self.pick_shortcut(message)
         if message.get('op') == 'shortcutPicked':
@@ -424,6 +541,7 @@ class Application:
             self.accept_keys.clear()
             if self.stopped():
                 return
+            pad_ticket = getattr(self.voice.recording, 'pad_ticket', None)
             try:
                 if isinstance(command, dict):
                     self.configure(command)
@@ -440,12 +558,14 @@ class Application:
                 self.session.cancel()
                 self.io.cancel()
                 self.voice.recording = None
-                if isinstance(command, dict):
+                if isinstance(command, dict) and command.get('op') == 'padRecord':
+                    pad_ticket = pad_ticket or command['ticket']
+                if isinstance(command, dict) and pad_ticket is None:
                     note = str(exc) if isinstance(exc, RuntimeError) else '切换失败，请检查本地组件。'
                     self.panel.send(self.session.state(note))
                 else:
                     note = str(exc) if type(exc) in (ValueError, RuntimeError) else '听写失败，请重试。'
-                    self.voice.notify('error', note)
+                    self.voice.notify('error', note, **({'padTicket': pad_ticket} if pad_ticket else {}))
             finally:
                 # Do not keep API input frames alive between commands.
                 del command
@@ -510,7 +630,7 @@ def package_check():
         assert not {'setup_handy', 'preview_components', 'localvoice'} & sys.modules.keys()
         assert not any(name.startswith('labs.p2') for name in sys.modules)
         subprocess.run([ensure_built(), ROOT / 'desktop/Window.xaml', '--render', tmp],
-                       input=json.dumps(frame).encode() + b'\n', check=True, timeout=25,
+                       input=json.dumps(frame).encode() + b'\n', check=True, timeout=75,
                        creationflags=subprocess.CREATE_NO_WINDOW)
         if not (Path(tmp) / 'result.png').is_file():
             raise RuntimeError('缺少试写结果检查。')

@@ -25,9 +25,10 @@ def main():
          patch('session.Editor.available', True):
         state = NativeSession().state()
     subprocess.run([build_desktop.ensure_built(), ROOT / 'src/desktop/Window.xaml', '--render', output],
-                   input=json.dumps(state).encode('utf-8') + b'\n', check=True, timeout=20)
+                   input=json.dumps(state).encode('utf-8') + b'\n', check=True, timeout=85)
     for lang in ('zh', 'en', 'ja'):
-        for panel in ('transfer', 'transfer-error', 'transfer-paused'):
+        for panel in ('transfer', 'transfer-error', 'transfer-paused', 'main', 'models', 'settings',
+                      'learning', 'history', 'library', 'noise', 'prompt'):
             if (output / f'{panel}-{lang}.png').stat().st_size < 500:
                 raise ValueError('Missing transfer preview')
         for kind in ('loadingSpeech', 'loadingText', 'start', 'end', 'both'):

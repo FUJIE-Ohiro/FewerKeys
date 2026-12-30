@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from dictation import Dictation
 from native_edit import PROMPT
@@ -149,6 +149,85 @@ class PipelineTests(unittest.TestCase):
             self.press(key)
             self.assertTrue(self.frames[-1]['note'].startswith(label))
             self.press('cancel')
+
+    def test_context_and_filter_receipts_belong_to_one_capture(self):
+        self.editor.size = '4b'
+        self.speech.transcribe.return_value = '请打开威信。'
+        self.editor.propose.return_value = '请打开微信。'
+        self.app.writing_options(dict(template='personal',denoise=True))
+        self.press('edit')
+        ticket = self.frames[0]['learnTicket']
+        self.app.speech_hints(dict(ticket=ticket, words=[], pairs=[['威信','微信']],style='concise'))
+        self.app.writing_options(dict(template='',denoise=False))
+        with patch('dictation.reduce_noise',return_value=b'filtered') as denoise:
+            self.press('edit')
+        denoise.assert_called_once_with(self.audio.finish.return_value,enabled=True)
+        self.speech.transcribe.assert_called_once_with(b'filtered')
+        self.assertTrue(self.editor.propose.call_args.args[1].startswith('personal'))
+        last = self.frames[-1]
+        self.assertEqual((last['softSelected'],last['softHits']), (1,'0'))
+        self.assertTrue(last['styleUsed'] and last['noiseUsed'])
+        self.press('edit')
+        self.app.speech_hints(dict(ticket=ticket, words=[],pairs=[['威信','微信']],style='formal'))
+        self.press('edit')
+        self.assertEqual(self.editor.propose.call_args.args[1], PROMPT)
+        for key in ('softSelected','softHits','styleUsed','noiseUsed'):
+            self.assertNotIn(key, self.frames[-1])
+
+    def test_learning_vocabulary_only_for_one_local_edit(self):
+        self.press('edit')
+        ticket = self.frames[0]['learnTicket']
+        self.assertEqual(self.frames[0]['learnMode'], 'local')
+        self.app.speech_hints(dict(ticket=ticket, words=['飞书', 'FewerKeys']))
+        self.press('edit')
+        self.speech.transcribe.assert_called_once_with(self.audio.finish.return_value, hints=('飞书', 'FewerKeys'))
+        self.assertTrue(self.frames[-1]['localEdit'])
+        self.assertTrue(self.frames[-1]['personalHintsUsed'])
+        self.assertFalse(self.frames[-1]['aiFallback'])
+        self.assertEqual(self.frames[-1]['learnTicket'], ticket)
+        self.assertNotIn('飞书', str(self.frames))
+        self.editor.propose.assert_called_once_with('原话：原文\n成稿：', PROMPT)
+        self.press('edit')
+        self.app.speech_hints(dict(ticket=ticket, words=['飞书']))
+        self.press('edit')
+        self.assertFalse(self.frames[-1].get('personalHintsUsed'))
+        self.speech.transcribe.assert_called_with(self.audio.finish.return_value)
+
+    def test_learning_does_not_affect_raw_or_api_and_cannot_survive_cancel(self):
+        for key, size, mode in [('raw','4b','raw'), ('edit','api','api'), ('edit','raw','raw')]:
+            self.editor.size = size
+            self.press(key)
+            self.assertEqual(self.frames[-1]['learnMode'], mode)
+            ticket = self.frames[-1]['learnTicket']
+            self.app.speech_hints(dict(ticket=ticket, words=['LocalOnly']))
+            self.assertEqual(self.app.recording.hints, ())
+            self.press(key)
+            self.speech.transcribe.assert_called_with(self.audio.finish.return_value)
+            self.assertFalse(self.frames[-1].get('localEdit'))
+            self.assertFalse(self.frames[-1].get('personalHintsUsed'))
+            self.assertNotIn('LocalOnly', str(self.editor.propose.call_args_list))
+        self.editor.size = '4b'
+        self.press('edit')
+        ticket = self.frames[-1]['learnTicket']
+        for words in (None, 'str', [0], ['a']*65, ['a\nb'], ['x'*41]):
+            self.app.speech_hints(dict(ticket=ticket, words=words))
+            self.assertEqual(self.app.recording.hints, ())
+        self.app.speech_hints(dict(ticket=ticket, words=['LocalOnly']))
+        self.app.speech_hints(dict(ticket=ticket, words=[]))
+        self.assertEqual(self.app.recording.hints, ())
+        self.press('cancel')
+        self.app.speech_hints(dict(ticket=ticket, words=['LocalOnly']))
+        self.assertIsNone(self.app.recording)
+
+    def test_local_failure_leaves_original_and_reports_fallback(self):
+        self.editor.propose.side_effect = RuntimeError('private')
+        self.press('edit')
+        self.press('edit')
+        last = self.frames[-1]
+        self.assertTrue(last['aiRequested'] and last['aiFallback'])
+        self.assertFalse(last.get('localEdit'))
+        self.assertEqual(last['text'], '原文')
+        self.assertNotIn('private', str(last))
 
     def test_edit_and_no_saved_content(self):
         self.press('edit')

@@ -19,7 +19,7 @@ Windows x64 用户可在应用里选择 SenseVoice Small。首次安装会从 Gi
 | SenseVoiceSmall INT8，2024-07-17 | 163,002,883 | `7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e` |
 | sherpa-onnx 2.0.4，CPU，MT，no-tts | 8,477,986 | `cb82aa455d4058ab68b64ba0db79f35aabc407c93b679608116555ea1b6a18ae` |
 
-模型包校验值与 GitHub 发行资产摘要一致，运行库校验值与[上游清单](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/checksum.txt)一致。下载可以续传。安装时先检查压缩包，再将指定文件写入临时目录并逐一核对摘要。已存在但校验失败的文件不会被覆盖。解压后约占 263 MB，保留下载缓存时合计约 434 MB。目录相对于 LocalVoice 数据目录。
+模型包校验值与 GitHub 发行资产摘要一致，运行库校验值与[上游清单](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/checksum.txt)一致。下载可以续传。安装时先检查压缩包，再将指定文件写入临时目录并逐一核对摘要。已存在但校验失败的文件不会被覆盖。解压后约占 263 MB，保留下载缓存时合计约 434 MB。以下路径均相对于本版数据目录（默认为 `%LOCALAPPDATA%\LocalVoiceNative`）。
 
 - `downloads/` 存放压缩包和未完成下载。
 - `models/sensevoice-small/` 存放权重、词表和上游说明。

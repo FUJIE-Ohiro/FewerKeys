@@ -41,6 +41,24 @@ class SpeechTests(unittest.TestCase):
         self.asr.transcribe(PCM)
         self.assertEqual(self.lib.transcribe_open.call_count, 2)
 
+    def test_personal_words_live_only_for_this_call(self):
+        vocabularies = []
+
+        def capture(session, audio, count, params):
+            vocabularies.append(params._obj.vocabulary[:params._obj.count])
+            return 0
+
+        self.lib.transcribe_run.side_effect = capture
+        self.asr.transcribe(PCM, hints=('飞书',))
+        self.asr.transcribe(PCM)
+        base = ['术语'.encode(), b'XRD']
+        self.assertEqual(vocabularies, [['飞书'.encode(), *base], base])
+        self.assertEqual(self.asr._qwen.words, ['术语', 'XRD'])
+        other = Mock()
+        with patch.object(self.asr, '_engine', other):
+            self.asr.transcribe(PCM, hints=('飞书',))
+            other.transcribe.assert_called_once_with(PCM)
+
     def test_no_sound_invalid_or_too_short(self):
         for data in (bytes(32000), bytes(10001), b'', PCM[:512]):
             with self.assertRaises(ValueError):

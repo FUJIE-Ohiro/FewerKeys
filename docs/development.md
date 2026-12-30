@@ -12,8 +12,10 @@ python -X utf8 src/native_app.py
 
 ## 目录
 
-- [src](../src) 存放程序源码。[native_app.py](../src/native_app.py) 是入口，[dictation.py](../src/dictation.py) 协调录音与输入，[desktop](../src/desktop) 是 Windows 界面。
-- [assets](../assets) 包含图标与一份基础整理指令。本地和 API 使用相同的基础指令。
+- [src](../src) 存放程序源码。[native_app.py](../src/native_app.py) 是入口，[dictation.py](../src/dictation.py) 协调录音与输入。[Studio.cs](../src/desktop/Studio.cs) 管理侧栏和试写框的录音状态。
+- [assets](../assets) 包含图标与一份基础整理指令。本地整理可改用用户保存的模板，API 整理沿用基础指令。
+- [LearningPage.cs](../src/desktop/LearningPage.cs) 管理本机学习授权和规则。[CorrectionWatch.cs](../src/desktop/CorrectionWatch.cs) 核实输入范围和修改，[local_context.py](../src/local_context.py) 为本地整理筛选相关词条。学习档案与听写历史分开保存，详见[桌面隐私说明](privacy.md#中文)。
+- [noise_check.py](../src/noise_check.py) 分析用户主动发起的环境噪音测试。[noise_reduction.py](../src/noise_reduction.py) 在用户开启后尝试减弱稳定的电源嗡声。
 - [tests](../tests) 包含离线测试和界面渲染工具。模拟样本无需麦克风、API 或模型。
 - [scripts](../scripts) 构建独立 Windows 应用并验证发行包。[licenses](../licenses) 存放附带声明。
 

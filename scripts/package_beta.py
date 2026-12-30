@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'dist/FewerKeys'
-NAME = 'FewerKeys-P8.3-Basic-Windows-x64'
+NAME = 'FewerKeys-P12-Basic-Windows-x64'
 NOTICE = ('expat.txt', 'libmpdec.txt', 'zlib.txt')
 WINDOWS_RUNTIME = ('api-ms-win-', 'ucrtbase', 'vcruntime', 'msvcp', 'concrt')
 ALLOWED = {'.dll', '.exe', '.pyd', '.zip', '.txt', '.md', '.xaml', '.ico'}
@@ -78,7 +78,7 @@ def main():
         env['LOCALVOICE_NATIVE_HOME'] = str(tmp / '新配置')
         env['PATH'] = os.environ['SystemRoot'] + r'\System32;' + os.environ['SystemRoot']
         subprocess.run([folder / 'FewerKeys.exe', '--package-check'], cwd=folder,
-                       env=env, timeout=60, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                       env=env, timeout=105, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
         payload.rename(target)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     (release / 'SHA256SUMS.txt').write_text(f'{digest}  {target.name}\n', encoding='ascii', newline='\n')

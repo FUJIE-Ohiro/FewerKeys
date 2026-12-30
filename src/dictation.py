@@ -1,9 +1,12 @@
 """One utterance at a time. No microphone data is ever sent to a text provider."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import secrets
 import time
 
 from native_speech import LIMIT
-from native_edit import refine
+from native_edit import refine, valid_prompt
+from local_context import STYLES, clean_pairs
+from noise_reduction import reduce_noise
 from config import MODEL_REPOS
 from polish import Editor
 from speech_edges import edge_risk
@@ -15,6 +18,18 @@ class Recording:
     editor: object
     until: float
     evicted: bool = False
+    ticket: str = field(default_factory=lambda: secrets.token_hex(12))
+    hints: tuple = field(default=(), repr=False)
+    pairs: tuple = field(default=(), repr=False)
+    style: str = 'default'
+    prompt: str = field(default='', repr=False)
+    denoise: bool = False
+    pad_ticket: str | None = None
+    pad_cancelled: bool = False
+
+    @property
+    def local_edit(self):
+        return self.mode == 'edit' and self.editor.size in MODEL_REPOS
 
 
 def _anchor(target):
@@ -44,6 +59,8 @@ class Dictation:
         self.pool = pool
         self.budget = budget
         self.loading = {}
+        self.custom_prompt = ''
+        self.denoise = False
 
     def _permit_editor(self, editor, *, preload=False):
         if self.budget is None or editor.size not in MODEL_REPOS:
@@ -96,37 +113,68 @@ class Dictation:
                 pass  # Best effort only. A new utterance can retry.
 
     def notify(self, phase, note, **extra):
+        if self.recording and self.recording.pad_ticket is not None:
+            extra['padTicket'] = self.recording.pad_ticket
         return self.panel.send(dict(op='voice', phase=phase, note=note, **extra))
 
-    def press(self, key):
+    def press(self, key, *, pad_ticket=None):
         if self.stopped():
             return
         if key == 'cancel':
             if self.recording:
-                self.recording = None
-                self.io.cancel()
-                self.notify('cancelled', '录音已取消')
+                try:
+                    self.io.cancel()
+                    self.notify('cancelled', '录音已取消')
+                finally:
+                    self.recording = None
             return
         if key not in ('edit', 'raw'):
             return
         if self.recording:
-            if self.recording.mode == key:
+            if self.recording.mode == key and self.recording.pad_ticket is None and pad_ticket is None:
                 self.finish()
             return
         editor = self.session.current
-        self.io.begin()
-        self.recording = Recording(key, editor, time.monotonic() + LIMIT)
+        if pad_ticket is None:
+            self.io.begin()
+        else:
+            self.io.begin(panel_only=True)
+        self.recording = Recording(key, editor, time.monotonic() + LIMIT, pad_ticket=pad_ticket)
+        self.recording.denoise = self.denoise
+        if self.recording.local_edit:
+            self.recording.prompt = self.custom_prompt
         action = '原文' if key == 'raw' else {
             'api': 'API 整理', 'raw': '原文'
         }.get(editor.size, '本地整理')
-        label = self.key_names[key] + ' ' + action
-        target = getattr(self.io, 'target', None)
-        anchor = _anchor(target)
-        if not self.notify('recording', label + '  ·  再按结束，Esc 取消', limit=LIMIT, **anchor):
+        label = self.key_names[key] + ' ' + action if pad_ticket is None else action
+        anchor = _anchor(getattr(self.io, 'target', None)) if pad_ticket is None else {}
+        if not self.notify('recording', label + '  ·  再按结束，Esc 取消', limit=LIMIT,
+                           learnTicket=self.recording.ticket,
+                           learnMode='local' if self.recording.local_edit else
+                           'api' if key == 'edit' and editor.size == 'api' else 'raw', **anchor):
             self.recording = None
             self.io.cancel()
             return
         self._preload(key, editor)
+
+    def writing_options(self, message):
+        custom = message.get('template', '')
+        self.custom_prompt = custom if valid_prompt(custom) else ''
+        self.denoise = message.get('denoise') is True
+
+    def speech_hints(self, message):
+        # A reply on the local UI pipe is valid for exactly one local AI take.
+        capture = self.recording
+        if not capture or message.get('ticket') != capture.ticket or not capture.local_edit:
+            return
+        words = message.get('words')
+        if isinstance(words, list) and len(words) <= 64 and all(
+                isinstance(w, str) and 1 <= len(w) <= 40
+                and w.isprintable() and w.strip() == w for w in words):
+            capture.hints = tuple(words)
+            capture.pairs = clean_pairs(message.get('pairs'))
+            style = message.get('style')
+            capture.style = style if isinstance(style, str) and style in STYLES else 'default'
 
     def tick(self, now):
         if self.recording:
@@ -161,9 +209,24 @@ class Dictation:
             editor.start()
 
     def finish(self):
-        capture, self.recording = self.recording, None
+        # Keep the origin attached to every progress and result frame, including
+        # a timeout-driven stop. It must never depend on the focused window.
+        try:
+            self._finish(self.recording)
+        finally:
+            self.recording = None
+
+    def _finish(self, capture):
+        def interrupted():
+            if self.stopped():
+                return True
+            if capture.pad_cancelled:
+                self.notify('cancelled', '录音已取消')
+                return True
+            return False
+
         audio = self.io.finish()
-        if self.stopped():
+        if interrupted():
             return
         started = time.monotonic()
         pending = self.loading.get('speech')
@@ -173,18 +236,33 @@ class Dictation:
             if pending is None:
                 self.speech.load()
         self.wait_for('speech')
-        if self.stopped() or not self.notify('recognizing', '正在本机识别…'):
+        if interrupted() or not self.notify('recognizing', '正在本机识别…'):
             return
-        text = self.speech.transcribe(audio)
+        used_hints = bool(capture.hints and capture.local_edit and capture.editor is self.session.current)
+        filtered = reduce_noise(audio, enabled=capture.denoise)
+        noise_used = filtered is not audio
+        if used_hints:
+            text = self.speech.transcribe(filtered, hints=capture.hints)
+        else:
+            text = self.speech.transcribe(filtered)
+        del filtered
         # Keep the clean-up model and API completely out of this local check.
         edges = edge_risk(audio) if text and text.strip() else ''
         del audio
         self.activity.recognized(time.monotonic())
-        if self.stopped():
+        if interrupted():
             return
         editor = capture.editor
         note = '原文'
         extra = {'edgeRisk': edges} if edges else {}
+        extra['learnTicket'] = capture.ticket
+        if noise_used:
+            extra['noiseUsed'] = True
+        if used_hints:
+            extra['personalHintsUsed'] = True
+        if capture.mode == 'edit' and editor.size != 'raw':
+            extra['aiRequested'] = True
+            extra['aiFallback'] = True
         formatted = False
         if capture.mode == 'edit' and editor is self.session.current and editor.available:
             try:
@@ -193,17 +271,29 @@ class Dictation:
                     if not self.notify('loadingText', '正在加载本地整理模型…'):
                         return
                 self.wait_for('text')
-                if self.stopped():
+                if interrupted():
                     return
                 if capture.evicted or not self._permit_editor(editor):
                     if self.session.process is not None:
                         self.session.close()
                     raise _BusyGPU
                 self.prepare_editor(editor)
-                if self.stopped() or not self.notify('editing', '正在通过 API 整理…' if editor.size == 'api'
+                if interrupted() or not self.notify('editing', '正在通过 API 整理…' if editor.size == 'api'
                                                      else '正在本机整理…'):
                     return
-                result = refine(editor, text)
+                # Sending the phase to the UI can block. Recheck immediately
+                # before handing the transcript to the editor.
+                if interrupted():
+                    return
+                result = refine(editor, text, custom=capture.prompt, hints=capture.pairs, style=capture.style)
+                if result.selected:
+                    extra['softSelected'] = len(result.selected)
+                    extra['softHits'] = ','.join(str(i) for i in result.changed)
+                if result.styled:
+                    extra['styleUsed'] = True
+                if result.reason == 'ok':
+                    extra['aiFallback'] = False
+                    extra['localEdit'] = capture.local_edit
                 if result.suggestion:
                     extra['suggestion'] = result.suggestion
                 if result.text != text:
@@ -226,13 +316,13 @@ class Dictation:
             else:
                 note = {'raw': '未选择文字模型，仅转写',
                         'api': 'API 不可用，仅转写'}.get(editor.size, '文字模型不可用，仅转写')
-        if self.stopped():
+        if interrupted():
             return
         elapsed = time.monotonic() - started
         if not text or not text.strip():
             raise ValueError('没有识别到文字，请再试一次。')
         try:
-            internal = self.io.target_is_panel(self.panel.pid)
+            internal = capture.pad_ticket is not None or self.io.target_is_panel(self.panel.pid)
             if not internal:
                 target = getattr(self.io, 'target', None)
                 extra.update(_anchor(target))

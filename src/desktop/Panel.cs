@@ -38,17 +38,7 @@ internal sealed partial class Panel
         window = view;
         feedback = new PadFeedback(view);
         output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
-        var wave = Get<Canvas>("Wave");
-        int[] heights = { 4, 9, 15, 10, 6, 13, 22, 37, 25, 16, 23, 42, 55, 38, 27, 19, 30, 22, 11, 7, 15, 23, 13, 8, 4 };
-        for (int i = 0; i < heights.Length; i++)
-        {
-            double h = heights[i];
-            var bar = new Rectangle { Width = 3.5, Height = h, RadiusX = 2, RadiusY = 2,
-                                      Fill = Brush("#168365"), Opacity = 0.28 + h / 80 };
-            Canvas.SetLeft(bar, i * 6);
-            Canvas.SetTop(bar, (56 - h) / 2);
-            wave.Children.Add(bar);
-        }
+        BindStudio();
         Get<Grid>("Caption").MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
             if (e.ClickCount==2) ToggleMax();
             else if (e.LeftButton == MouseButtonState.Pressed) window.DragMove();
@@ -154,6 +144,7 @@ internal sealed partial class Panel
     void SetSetup(bool active)
     {
         if (active) feedback.Stop();
+        ShowShell(!active);
         setup = active;
         Button("Preferences").Visibility=Button("Journal").Visibility = Visible(!active);
         Get<ComboBox>("Locale").Visibility=Visible(active);
@@ -198,6 +189,8 @@ internal sealed partial class Panel
     void Busy(string text)
     {
         Label("Status").Text = L.T(text);
+        Label("RunMode").Text=P("准备中","Preparing","準備中");
+        Button("PadRecord").IsEnabled=false;
         Get<StackPanel>("Controls").IsEnabled = false;
         Get<Ellipse>("StatusDot").Fill = Brush("#AA7925");
     }
@@ -273,20 +266,16 @@ internal sealed partial class Panel
 
     void Update(Map state)
     {
-        if(lastState==null && !Get<Expander>("ModelPane").IsExpanded) {
-            if(state.ContainsKey("plans"))Get<Expander>("ModelPane").IsExpanded=true;
-            else if(window.WindowState==WindowState.Normal)window.Height=Math.Min(window.Height,540);
-        }
         lastState=state;
+        ShowShell(true);
         Get<ComboBox>("Locale").Visibility=Visibility.Collapsed;
-        Get<Expander>("ModelPane").Header=P("模型与服务","Models and services","モデルとサービス");
-        Button("Preferences").Content=settingsOpen?P("返回听写","Back","戻る"):P("设置","Settings","設定");
+        Label("CurrentPair").Visibility=Visibility.Collapsed;
         if (setup)
         {
             if(transfer!=null && transfer.Initial)EndTransfer();
             SetSetup(false);
             Get<ScrollViewer>("MainBody").ScrollToTop();
-            Get<TextBox>("Pad").Focus();
+            if(section=="Home")Get<TextBox>("Pad").Focus();
         }
         downloads = state.ContainsKey("downloads") ? (state["downloads"] as Map ?? new Map()) : new Map();
         string previous = size;
@@ -339,11 +328,13 @@ internal sealed partial class Panel
             L.T("当前仅转写。选好文字模型或启用 API 后，") + Label("EditKey").Text + L.T(" 可用 AI 整理。") :
             L.T("AI 可调整措辞和段落，有改动时可点“对照原文”核对。");
         Label("EditLabel").ToolTip = Label("EditKey").ToolTip = editHint;
-        Label("Hint").Text = editHint == null ? hint : hint + "\n" + editHint;
+        Label("Hint").Text = P("在这里试说一句，或在其他应用的输入框按快捷键听写。","Try the microphone here, or use a shortcut in any text field.","ここで試すか、他のアプリの入力欄でショートカットを押してください。");
+        Get<TextBox>("Pad").ToolTip=hint;
+        if(!listening && padTicket==null && editing==null)StudioPhase("idle");
         if (previous != size) Tab(api);
         if (state.ContainsKey("cloud") && (bool)state["cloud"]) {
             state["cloud"]=false;
-            Get<Expander>("ModelPane").IsExpanded=true;
+            ShowModels();
             Get<Expander>("ModelLibrary").IsExpanded=true;
             Tab(true);
             Get<TextBox>("Endpoint").BringIntoView();
@@ -363,7 +354,12 @@ internal sealed partial class Panel
                               L.T("本地  ·  ") + size.ToUpperInvariant() + L.T(" 整理");
         if (speechSize.Length > 0)
             status = (speechSize=="sense"?VoiceName("sense"):speechSize.ToUpperInvariant()) + L.T(" 识别  ·  ") + status;
-        Label("Status").Text = status;
+        string asr=speechSize=="sense"?"SenseVoice":speechSize.ToUpperInvariant();
+        Label("RunMode").Text=api?P("API 整理","API editing","API 整理"):P("本地处理","On device","端末内処理");
+        Label("Status").Text=api?Convert.ToString(state["host"]):raw?asr+" "+P("仅转写","only","のみ"):
+            (asr.Length==0?"":asr+" + ")+size.ToUpperInvariant();
+        if(size=="api")Label("Hint").Text=P("录音在本机转写，文字将发给 ","Audio stays here. Text is sent to ","音声は端末内で処理し、テキストの送信先は ")+Convert.ToString(state["host"]);
+        MarkSectionVisibility();
         Label("Status").ToolTip = status;
         Get<Ellipse>("StatusDot").Fill = Brush(api ? "#C47D19" : "#219A6D");
     }
@@ -395,6 +391,7 @@ internal sealed partial class Panel
         try
         {
             Clipboard.SetText(text);
+            CountLocal("copy");
             VoiceStatus(P("已复制"+label+"。","Copied","コピーしました"), false);
             return true;
         }
@@ -458,6 +455,7 @@ internal sealed partial class Panel
 
     void ActivityWave(string phase)
     {
+        StudioPhase(phase);
         var wave=Get<Canvas>("Wave");
         bool busy=phase=="recognizing" || phase=="editing" || VoiceIndicator.IsLoading(phase);
         for(int j=0;j<wave.Children.Count;j++) {
@@ -468,7 +466,7 @@ internal sealed partial class Panel
                 bar.RenderTransform=transform;
                 transform.BeginAnimation(ScaleTransform.ScaleYProperty,
                     new System.Windows.Media.Animation.DoubleAnimation(.22,1,TimeSpan.FromMilliseconds(phase=="editing"?520:320)) {
-                        BeginTime=TimeSpan.FromMilliseconds(phase=="editing"?Math.Abs(12-j)*22:j*21),
+                        BeginTime=TimeSpan.FromMilliseconds(Math.Abs(wave.Children.Count/2-j)*(phase=="editing"?17:10)),
                         AutoReverse=true, RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever
                     });
             }
@@ -570,14 +568,15 @@ internal sealed partial class Panel
         var pad = Get<TextBox>("Pad");
         if (phase == "recording")
         {
-            if (!preview) { HideBubble(); listening=true; }
-            padTarget = window.IsActive && pad.IsKeyboardFocused && !setup;
+            if (!preview) { StopLearningWatch(); HideBubble(); listening=true; PersonalNotice(); }
+            padTarget = window.IsActive && pad.IsKeyboardFocused && !setup && section=="Home" && !padInvalid;
             feedback.Recording(padTarget);
             recordingTarget = null;
-            if (!preview && data.ContainsKey("hwnd") && journal.PasteAll) {
+            if (!preview && data.ContainsKey("hwnd") && (journal.PasteAll || CanCheckEditor(data))) {
                 recordingTarget = new Delivery(data,new System.Windows.Interop.WindowInteropHelper(window).Handle);
                 recordingTarget.StartCheck();
             }
+            if(!preview) BeginPersonal(data);
         }
         if (phase == "cancelled" || phase == "error") feedback.Stop();
         if (!String.IsNullOrWhiteSpace(text))
@@ -590,6 +589,7 @@ internal sealed partial class Panel
             {
                 if (padTarget && window.IsActive && pad.IsKeyboardFocused && !setup)
                 {
+                    if(!preview) ApplyPersonal(data,ref text,ref original,true);
                     InsertInPad(pad, text, original);
                     inserted = true;
                 }
@@ -609,7 +609,10 @@ internal sealed partial class Panel
                     target = new Delivery(data,new System.Windows.Interop.WindowInteropHelper(window).Handle);
                     if (data.ContainsKey("paste") && (bool)data["paste"]) {
                         bool checkedAtStart = target.SameHandles(recordingTarget);
-                        if (checkedAtStart) target=recordingTarget;
+                        if (checkedAtStart) {
+                            target=recordingTarget;
+                            ApplyPersonal(data,ref text,ref original,false);
+                        }
                         bool fallback=journal.PasteAll && !journal.PasteOnly;
                         if(data.ContainsKey("queuedTick") && !FreshDelivery(Environment.TickCount,(int)data["queuedTick"])) {
                             code="F06";
@@ -625,6 +628,7 @@ internal sealed partial class Panel
                     if(!inserted)note=diagnostic;
                 }
                 Remember(text,original,inserted,phase=="error");
+                RecordPersonal(data,inserted,phase=="error",code);
             }
             ShowResult(text, original, suggestion, previewOnly, phase == "error");
             if(!preview && phase=="error" && inputCodes.Count>0 && inputCodes[0]=="S02")
@@ -650,10 +654,19 @@ internal sealed partial class Panel
                 default: return;
             }
         }
-        if (!String.IsNullOrWhiteSpace(note)) VoiceStatus(note, phase == "error");
+        if(data.ContainsKey("padTicket") && (phase=="recording" || phase=="recognizing" || phase=="editing" || VoiceIndicator.IsLoading(phase)))
+            VoiceStatus("",false);
+        else if (!String.IsNullOrWhiteSpace(note)) VoiceStatus(note, phase == "error");
         if (!preview) {
             ActivityWave(phase);
-            if (phase=="done" || phase=="error" || phase=="cancelled") listening=false;
+            if (phase=="done" || phase=="error" || phase=="cancelled") {
+                listening=false;
+                if(String.IsNullOrWhiteSpace(text)){
+                    if(phase=="error" && learningTicket!=null)CountLocal("noText");
+                    StopLearningWatch();
+                }
+                PersonalNotice();
+            }
             if (!String.IsNullOrWhiteSpace(text)) {
                 indicator.Show(window,"idle");
                 Bubble();
@@ -678,6 +691,10 @@ internal sealed partial class Panel
         if (exiting) return;
         switch ((string)data["op"])
         {
+            case "noiseStarted":
+            case "noiseResult":
+                if(noiseCheck!=null)noiseCheck.Receive(data);
+                break;
             case "shortcutPicked": if(shortcutFeedback!=null)shortcutFeedback(data); break;
             case "welcome":
                 if(setup) {
@@ -697,16 +714,27 @@ internal sealed partial class Panel
             case "setup":
                 Progress((string)data["text"], Convert.ToInt32(data["progress"]), (bool)data["error"]);
                 break;
+            case "templateResult": TemplateResult(data); break;
             case "state":
+                if(!optionsSent)PushWritingOptions();
                 Button("Preferences").Visibility=Button("Journal").Visibility=Button("ExitApp").Visibility=Visibility.Visible;
                 Get<ScrollViewer>("MainBody").Visibility=Visibility.Visible;
                 Get<Border>("Footer").Visibility=Visibility.Visible;
                 Update(data);
                 if (settingsOpen && data.ContainsKey("shortcutResult")) SettingsPage();
                 break;
-            case "level": indicator.Level(Convert.ToInt32(data["value"])); break;
+            case "level":
+                int amplitude=Convert.ToInt32(data["value"]);
+                indicator.Level(amplitude);StudioLevel(amplitude);break;
+            case "padRejected":
+                if(padTicket!=null && data.ContainsKey("ticket") && Object.Equals(data["ticket"],padTicket)){
+                    bool aborted=padAborting;
+                    ClearStudio();
+                    if(!listening && !aborted)VoiceStatus(P("暂时无法开始，请稍后再试。","Unable to start. Try again shortly.","開始できません。少し待って再度お試しください。"),true);
+                }
+                break;
             case "voice":
-                Voice(data, false);
+                if(StudioReply(data))Voice(data, false);
                 break;
             case "confirmApi":
                 if (!window.IsVisible)
@@ -747,6 +775,12 @@ internal sealed partial class Panel
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var view = (Window)XamlReader.Parse(File.ReadAllText(args[0], Encoding.UTF8));
         var panel = new Panel(view);
+        var desktopPath=System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(args[0]));
+        var assetRoot=System.IO.Path.Combine(desktopPath,"..");
+        if(!File.Exists(System.IO.Path.Combine(desktopPath,"FewerKeys.ico")))
+            assetRoot=System.IO.Path.Combine(assetRoot,"..");
+        var templatePath=System.IO.Path.Combine(assetRoot,"assets","basic.txt");
+        panel.factoryPrompt=TemplateText(File.ReadAllText(templatePath,Encoding.UTF8));
         var iconPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]),"FewerKeys.ico"));
         // The source tree keeps its public resources under assets. Frozen builds
         // place the same icon next to Window.xaml.
@@ -769,6 +803,7 @@ internal sealed partial class Panel
         view.MinHeight = Math.Min(view.MinHeight,work.Height);
         view.MinWidth = Math.Min(view.MinWidth,work.Width);
         view.Height = Math.Min(view.Height, work.Height);
+        view.Width = Math.Min(view.Width, Math.Max(695,work.Width));
         if (work.Width < 695)
         {
             double scale = work.Width / view.Width;
@@ -826,12 +861,13 @@ internal sealed partial class Panel
                     };
                 }
                 Update(state);
+                MarkSection(mode=="api" || mode=="downloads" || mode=="compact"?"Models":"Home");
                 Tab(mode == "api");
                 if (Label("EditKey").Text != editKey || Label("RawKey").Text != rawKey)
                     throw new InvalidOperationException("Displayed shortcuts must match the client bindings.");
-                if (Label("Hint").Text.Contains("对照原文") != ((bool)state["enabled"] && size != "raw"))
+                if (Convert.ToString(Label("EditKey").ToolTip).Contains("对照原文") != ((bool)state["enabled"] && size != "raw"))
                     throw new InvalidOperationException("Only active editors should advertise rewriting.");
-                if ((bool)state["enabled"] && size == "raw" && !Label("Hint").Text.Contains("当前仅转写"))
+                if ((bool)state["enabled"] && size == "raw" && !Convert.ToString(Label("EditKey").ToolTip).Contains("当前仅转写"))
                     throw new InvalidOperationException("Transcription-only mode must explain how to enable editing.");
                 if (mode == "downloads" && (Button("Speech17").Tag == null ||
                     Button("Speech06").Tag != null || Button("Four").Tag == null))
@@ -909,8 +945,13 @@ internal sealed partial class Panel
             root.Measure(dimensions);
             root.Arrange(new Rect(dimensions));
             root.UpdateLayout();
-            if (mode == "compact" && Get<ScrollViewer>("MainBody").ScrollableHeight <= 0)
-                throw new InvalidOperationException("Small displays must scroll.");
+            if(mode=="compact"){
+                var scroller=Get<ScrollViewer>("MainBody");
+                root.Measure(new Size(695,440));root.Arrange(new Rect(0,0,695,440));root.UpdateLayout();
+                if(scroller.ScrollableHeight<=0 || scroller.HorizontalScrollBarVisibility!=ScrollBarVisibility.Disabled)
+                    throw new InvalidOperationException("Small displays must scroll vertically.");
+                root.Measure(dimensions);root.Arrange(new Rect(dimensions));root.UpdateLayout();
+            }
             File.WriteAllBytes(System.IO.Path.Combine(directory, mode + ".png"),
                 Png(root, (int)dimensions.Width, (int)dimensions.Height));
         }
