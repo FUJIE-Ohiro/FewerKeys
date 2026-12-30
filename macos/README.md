@@ -8,6 +8,8 @@
 
 [首次打开图解与本地 ZIP 核对](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac) · [Code signing policy](../docs/code-signing.md) · [隐私与卸载](../docs/privacy.md)
 
+![Mac 听写窗口，选择原文或 AI 整理后点击麦克风](../docs/mac-dictation.png)
+
 ## 安装与首次听写
 
 1. 下载上方两个文件，[校验 ZIP](#verify--校验--検証) 后解压。升级前先按 ⌘ Q 退出旧版，再把 FewerKeys.app 拖到“应用程序”。已有模型可沿用。从 Preview 2 升级可继续未完成的下载。此预览版只有临时签名，未经 Apple 公证。若 macOS 拦截启动，请先核对来源并阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。不要关闭系统安全保护。

@@ -21,7 +21,9 @@
 | Windows | 右 Ctrl | 右 Alt |
 | Mac | ⌥ 空格 | ⌥ ⇧ 空格 |
 
-![Windows 听写页，点击麦克风即可试说](docs/dictation.png)
+| Windows · P12 Basic | Mac · Preview 3 |
+| --- | --- |
+| [![Windows 听写页](docs/dictation.png)](docs/dictation.png) | [![Mac 听写页](docs/mac-dictation.png)](docs/mac-dictation.png) |
 
 ## 先选声音和文字在哪里处理
 
@@ -120,7 +122,7 @@
 
 [Opening a blocked download and checking its SHA-256](https://localvoice.test53578325.chatgpt.site/install.html?lang=en) · [Desktop privacy and removal](docs/privacy.md)
 
-FewerKeys is an offline dictation app for Windows and Apple silicon Macs. Click the microphone twice to start and finish a test in the app. Open the sidebar for history, models or settings. Windows also offers opt-in local personalization and a microphone noise test.
+FewerKeys is an offline dictation app for Windows and Apple silicon Macs. Click the microphone to start a test in the app, then click again to finish. Open the sidebar for history, models or settings. Windows also offers opt-in local personalization and a microphone noise test.
 
 [Mac Preview 3 · Apple silicon, macOS 14+](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-3) · [Setup and limitations](macos/README.md#english) · [Download P12 Basic for Windows x64](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p12-basic) · [Try in your browser](https://localvoice.test53578325.chatgpt.site/)
 
