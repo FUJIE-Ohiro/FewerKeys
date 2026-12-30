@@ -32,6 +32,15 @@ import AVFoundation
 
 enum Phase { case idle, permission, recording, decoding, editing }
 
+enum Page: CaseIterable { case dictate, history, models, settings }
+
+struct Entry: Identifiable {
+    let id = UUID()
+    let raw: String
+    let output: String
+    let time = Date()
+}
+
 struct Transfer {
     enum Status { case idle, active, pausing, cancelling, paused, cancelled, failed }
     var status: Status = .idle
@@ -47,7 +56,12 @@ struct Transfer {
     static let isUITest = CommandLine.arguments.contains("--ui-test")
     private static let preferences: UserDefaults? = isUITest ? nil : .standard
     @Published var language = State.preferences?.integer(forKey:"locale") ?? 0 {
-        didSet { Self.preferences?.set(language,forKey:"locale") }
+        didSet {
+            Self.preferences?.set(language,forKey:"locale")
+            notice = ""
+            configure()
+            NSApp.mainMenu?.items.first?.submenu?.item(withTag:101)?.title = t("退出","Quit","終了")+" FewerKeys"
+        }
     }
     @Published var phase = Phase.idle
     @Published var raw = ""
@@ -66,7 +80,24 @@ struct Transfer {
     @Published var shortcut = State.preferences?.object(forKey:"key") as? Int ?? 49 {
         didSet { Self.preferences?.set(shortcut,forKey:"key"); configure() }
     }
-    @Published var items = [(raw:String, output:String)]()
+    @Published var page: Page = .dictate
+    @Published var items = [Entry]()
+    @Published var useEditor = false
+    var useAI: Bool { writer && useEditor }
+    func restore(_ entry: Entry) {
+        guard phase == .idle else { return }
+        raw = entry.raw
+        output = entry.output
+        notice = ""
+        page = .dictate
+    }
+    func clearResult() {
+        guard phase == .idle else { return }
+        raw = ""
+        output = ""
+        notice = ""
+    }
+    private var hotInsertionRequested = false
     var smart = false
     var destination: Destination?
     let recognizer = Recognizer()
@@ -80,6 +111,8 @@ struct Transfer {
     var overlay: (Bool) -> Void = {_ in}
     init() {
         if !Self.isUITest { restoreProgress() }
+        useEditor = writer
+        page = voice ? .dictate : .models
     }
     var title: String {
         switch phase {
@@ -140,9 +173,11 @@ struct Transfer {
                 }
                 if model == .voice {
                     voice = Model.voice.installed
+                    if voice && page == .models { page = .dictate }
                     configure()
                 } else {
                     writer = Model.writer.installed
+                    useEditor = writer
                 }
                 restoreProgress()
             } catch {
@@ -169,17 +204,21 @@ struct Transfer {
         guard phase == .idle, voice, language != 0 else { return }
         guard !useAI || writer else {
             notice = t("请先下载 4B 整理模型，或使用原文。","Download 4B first or use raw dictation.","先に 4B を取得するか、原文入力を選んでください。")
+            page = .dictate
             present()
             return
         }
         smart = useAI
-        destination = hot && automatic ? Destination.current() : nil
+        hotInsertionRequested = hot && automatic
+        destination = hotInsertionRequested ? Destination.current() : nil
         notice = ""
         phase = .permission
         Task {
             guard await AVCaptureDevice.requestAccess(for:.audio) else {
                 phase = .idle
+                destination = nil
                 notice = t("请在系统设置的隐私与安全性中允许麦克风。","Allow Microphone in System Settings → Privacy & Security.","システム設定の「プライバシーとセキュリティ」でマイクを許可してください。")
+                page = .dictate
                 present()
                 return
             }
@@ -187,6 +226,7 @@ struct Transfer {
             do { try mic.start() } catch { failed(); return }
             microphone = mic
             seconds = 0
+            level = 0
             phase = .recording
             overlay(true)
             let start = ProcessInfo.processInfo.systemUptime
@@ -204,6 +244,8 @@ struct Transfer {
         phase = .idle
         overlay(false)
         notice = t("未能识别。请检查麦克风、音量和可用内存。","Check your microphone, input level and free memory.","マイク、音量、空きメモリをご確認ください。")
+        destination = nil
+        page = .dictate
         present()
     }
     func finish(cancel:Bool = false) {
@@ -228,14 +270,17 @@ struct Transfer {
                         notice = t("整理未完成，已保留原文。","Editing failed. Original preserved.","編集できなかったため、原文を保持しました。")
                     }
                 }
-                items.insert((text,output),at:0)
+                items.insert(Entry(raw:text,output:output),at:0)
                 items = Array(items.prefix(10))
                 let inserted = !review && (destination?.insert(output) == true)
                 destination = nil
                 phase = .idle
                 overlay(false)
                 if !inserted {
-                    if !review { notice = t("结果已保留，可在下面复制。","Result ready. Copy it below.","結果を下からコピーできます。") }
+                    page = .dictate
+                    if !review && hotInsertionRequested {
+                        notice = t("未能自动输入，请复制结果。","Couldn’t insert automatically. Copy the result.","自動入力できませんでした。結果をコピーしてください。")
+                    }
                     present()
                 } else {
                     notice = t("已发送到原输入框，请核对。","Sent to original field. Check the result.","元の入力欄に送信しました。ご確認ください。")
@@ -243,10 +288,10 @@ struct Transfer {
             } catch { failed() }
         }
     }
-    func copy(_ text:String) {
+    func copy(_ text:String, notify:Bool = true) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text,forType:.string)
-        notice = t("已复制","Copied","コピーしました")
+        if notify { notice = t("已复制","Copied","コピーしました") }
     }
     func quit() {
         download?.cancel()
@@ -261,11 +306,12 @@ struct Transfer {
     var panel: NSPanel!
     var status: NSStatusItem!
     func applicationDidFinishLaunching(_ notification: Notification) {
-        window = NSWindow(contentRect:NSRect(x:0,y:0,width:580,height:592), styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        window = NSWindow(contentRect:NSRect(x:0,y:0,width:896,height:628), styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         window.title = "FewerKeys"
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(rootView:Home(s:state))
+        window.contentMinSize = NSSize(width:716,height:488)
         window.center()
         panel = NSPanel(contentRect:NSRect(x:0,y:0,width:318,height:52),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
         panel.level = .floating
@@ -290,19 +336,33 @@ struct Transfer {
         let appItem = menu.addItem(withTitle:"FewerKeys",action:nil,keyEquivalent:"")
         let appMenu = NSMenu()
         appMenu.addItem(withTitle:"FewerKeys",action:#selector(show),keyEquivalent:"0").target = self
-        appMenu.addItem(withTitle:state.t("退出","Quit","終了")+" FewerKeys",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        appMenu.addItem(withTitle:state.t("退出","Quit","終了")+" FewerKeys",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").tag = 101
         appItem.submenu = appMenu
         NSApp.mainMenu = menu
         state.configure()
         show()
         if State.isUITest { Task { await checkUI() } }
     }
+    // Only --ui-test uses this path. Its state is synthetic and never loads user preferences.
+    private func captureUI(_ name:String) throws {
+        guard State.isUITest, let path = ProcessInfo.processInfo.environment["FEWERKEYS_UI_DIR"], !path.isEmpty else { return }
+        let directory = URL(fileURLWithPath:path,isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        guard let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in:view.bounds)
+        else { throw CocoaError(.fileWriteUnknown) }
+        view.cacheDisplay(in:view.bounds,to:image)
+        guard let data = image.representation(using:.png,properties:[:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to:directory.appendingPathComponent(name + ".png"))
+    }
     private func checkUI() async {
         print("Window initialized")
         try? await Task.sleep(for:.milliseconds(800))
         precondition(window.isVisible)
+        precondition(state.language == 0 && state.page == .models && state.pendingModel == .voice)
         state.language = 1
+        try? await Task.sleep(for:.milliseconds(200))
         state.voice = true
+        state.page = .dictate
         state.writer = false
         state.startTransfer(.writer, importing:false) { report in
             report(DownloadUpdate(done:850_000_000, speed:5_000_000, source:.mirror))
@@ -313,6 +373,8 @@ struct Transfer {
             }
         }
         state.phase = .recording
+        state.level = 0.7
+        state.page = .models
         state.overlay(true)
         try? await Task.sleep(for:.milliseconds(800))
         precondition(panel.isVisible && state.transfer.canPause)
@@ -329,7 +391,41 @@ struct Transfer {
         try? await Task.sleep(for:.milliseconds(800))
         precondition(state.transfer.status == .failed && state.transfer.update.code == "TIMEOUT")
         precondition(state.phase == .recording && panel.isVisible)
-        print("AppKit, background transfer and floating control smoke test OK")
+        state.overlay(false)
+        state.phase = .idle
+        window.appearance = NSAppearance(named:.aqua)
+        let sample = Entry(raw:"Tomorrow, no, today.",output:"Today.")
+        state.items = [sample]
+        state.writer = true
+        state.useEditor = true
+        precondition(state.useAI && state.pendingModel == nil)
+        for locale in 1...3 {
+            state.language = locale
+            window.setContentSize(locale == 2 ? window.contentMinSize : NSSize(width:896,height:628))
+            for page in Page.allCases {
+                state.page = page
+                try? await Task.sleep(for:.milliseconds(160))
+                window.contentView?.layoutSubtreeIfNeeded()
+                precondition(window.isVisible && state.page == page)
+                if locale == 1 {
+                    do {
+                        if page == .dictate { try captureUI("home") }
+                        if page == .models { try captureUI("models") }
+                    } catch { fatalError("QA image failed: \(error)") }
+                }
+            }
+            state.page = .history
+            state.phase = .editing
+            state.restore(sample)
+            precondition(state.page == .history && state.output.isEmpty)
+            state.phase = .idle
+            state.restore(sample)
+            precondition(state.page == .dictate && state.output == sample.output && state.raw == sample.raw)
+            try? await Task.sleep(for:.milliseconds(180))
+            state.clearResult()
+            precondition(state.output.isEmpty && state.raw.isEmpty && state.items.count == 1)
+        }
+        print("Three locales, four pages, history, background transfer and floating controls OK")
         NSApp.terminate(nil)
     }
     @objc func show() {

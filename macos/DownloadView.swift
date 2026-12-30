@@ -41,7 +41,7 @@ struct DownloadView: View {
                 setupControls
             }
             if model == .writer && transfer.busy {
-                Text(s.t("可以继续使用上方的原文输入。","You can still use Raw dictation above.","上の「原文」で引き続き入力できます。"))
+                Text(s.t("下载时仍可在「听写」中使用原文输入。","Raw dictation remains available in Dictate.","取得中も「音声入力」で原文を入力できます。"))
                     .foregroundStyle(.secondary)
             } else if !transfer.busy {
                 Text(s.t("安装前校验 SHA-256，安装后可离线使用。","Verified with SHA-256 before installation. Works offline.",

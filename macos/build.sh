@@ -45,7 +45,7 @@ codesign --verify --deep --strict "$app"
 "$lib/Editor/llama-server" --version
 "$c/MacOS/FewerKeys" --self-test
 mkdir -p dist/mac
-archive=FewerKeys-Mac-Preview-2-arm64.zip
+archive=FewerKeys-Mac-Preview-3-arm64.zip
 ditto -c -k --keepParent "$app" "dist/mac/$archive"
 (cd dist/mac && shasum -a 256 "$archive" > SHA256SUMS.txt)
 ditto -x -k "dist/mac/$archive" "$tmp/unpacked"
