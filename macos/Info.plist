@@ -6,9 +6,9 @@
 <key>CFBundleName</key><string>FewerKeys</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.4.1</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSMicrophoneUsageDescription</key><string>FewerKeys uses your microphone for local dictation only while recording. 麦克风仅用于你主动开始的本地听写。音声入力中だけマイクを使います。</string>
+<key>NSMicrophoneUsageDescription</key><string>FewerKeys uses the microphone when you start dictation or a 3-second noise check. Audio stays on this Mac. 麦克风用于你主动开始的听写或 3 秒噪音自测，录音留在本机。音声入力または 3 秒間のノイズ測定を開始したときだけマイクを使用し、音声は端末内で処理します。</string>
 </dict></plist>

@@ -2,7 +2,7 @@ name: Mac preview
 on:
   push:
     branches: [mac/preview-4, main]
-    tags: [mac-preview-4]
+    tags: [mac-preview-4.1]
     paths: ['macos/**', '.github/workflows/mac.yml', 'assets/basic.txt']
   pull_request:
     paths: ['macos/**', '.github/workflows/mac.yml', 'assets/basic.txt']
@@ -41,12 +41,12 @@ jobs:
         with:
           name: FewerKeys-Mac
           path: |
-            dist/mac/FewerKeys-Mac-Preview-4-arm64.zip
+            dist/mac/FewerKeys-Mac-Preview-4.1-arm64.zip
             dist/mac/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 5
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/mac-preview-4'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/mac-preview-4.1'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -62,20 +62,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create mac-preview-4 --verify-tag --prerelease \
-            --title "FewerKeys · 随口写 · こえうち — Mac Preview 4 (Apple silicon)" \
-            --notes-file - FewerKeys-Mac-Preview-4-arm64.zip SHA256SUMS.txt <<'NOTES'
-          **macOS 14+ · Apple silicon (M1+)** · `FewerKeys-Mac-Preview-4-arm64.zip` · `SHA256SUMS.txt`
+          gh release create mac-preview-4.1 --verify-tag --prerelease \
+            --title "FewerKeys · 随口写 · こえうち — Mac Preview 4.1 (Apple silicon)" \
+            --notes-file - FewerKeys-Mac-Preview-4.1-arm64.zip SHA256SUMS.txt <<'NOTES'
+          **macOS 14+ · Apple silicon (M1+)** · `FewerKeys-Mac-Preview-4.1-arm64.zip` · `SHA256SUMS.txt`
 
-          [首次打开与权限](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4/macos/README.md) · [安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac)
+          [首次打开与权限](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4.1/macos/README.md) · [安装图解](https://localvoice.test53578325.chatgpt.site/install.html?lang=zh#mac)
 
+          - 4.1 更新了首次麦克风授权说明，明确包含主动开始的听写和 3 秒噪音自测。
           - 「个性化」新增本机学习，默认关闭。先在听写页修改短词并保存，确认词对后本地 AI 才会参考。可撤销、导出、清除，也可编辑提示词。
-          - 跨应用学习为试验功能。需要辅助功能权限、自动输入和逐应用授权。仅尝试检测已核实的句中短词修改，最多 20 秒。浏览器授权涵盖所有网站。[范围与隐私](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4/docs/privacy.md#中文)
+          - 跨应用学习为试验功能。需要辅助功能权限、自动输入和逐应用授权。仅尝试检测已核实的句中短词修改，最多 20 秒。浏览器授权涵盖所有网站。[范围与隐私](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4.1/docs/privacy.md#中文)
           - 「设置 → 麦克风与降噪」可测 3 秒环境噪音，按需减弱 50/60 Hz 电源嗡声。自测不转写、不保存。
           - 按 ⌥ 空格输入原文，⌥ ⇧ 空格使用本地 AI 整理。语音模型装好即可听写，4B 可在后台继续下载。
           - 按 ⌘ Q 退出旧版，核对 ZIP 后解压，把 FewerKeys.app 拖入“应用程序”。已有模型可沿用。仅临时签名，未经 Apple 公证。
 
-          **[English](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4/macos/README.md#english)** · Personalize adds opt-in local learning, reviewed vocabulary and a customizable prompt. External learning needs per-app permission and a supported field. Settings adds a 3-second background noise check and optional 50/60 Hz hum reduction. Press Option + Space to dictate in another app, adding Shift for local AI editing. Quit any previous version, verify the ZIP, extract and move FewerKeys.app to Applications. Ad-hoc signed, without Apple notarization.
+          **[English](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4.1/macos/README.md#english)** · Personalize adds opt-in local learning, reviewed vocabulary and a customizable prompt. External learning needs per-app permission and a supported field. Settings adds a 3-second background noise check and optional 50/60 Hz hum reduction. Press Option + Space to dictate in another app, adding Shift for local AI editing. Quit any previous version, verify the ZIP, extract and move FewerKeys.app to Applications. Ad-hoc signed, without Apple notarization.
 
-          **[日本語](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4/macos/README.md#日本語)** · 「個人設定」で端末内の学習を有効にし、語句の承認とプロンプトの編集ができます。他のアプリは個別の許可と対応入力欄が必要です。「設定」には 3 秒間のノイズ測定と 50/60 Hz のハム音軽減を追加しました。⌥ スペースで原文入力、⇧ を加えると AI 編集が使えます。旧版を終了し、ZIP を照合して展開し、FewerKeys.app を「アプリケーション」に移動します。アドホック署名のみで Apple の公証は未取得です。
+          **[日本語](https://github.com/FUJIE-Ohiro/FewerKeys/blob/mac-preview-4.1/macos/README.md#日本語)** · 「個人設定」で端末内の学習を有効にし、語句の承認とプロンプトの編集ができます。他のアプリは個別の許可と対応入力欄が必要です。「設定」には 3 秒間のノイズ測定と 50/60 Hz のハム音軽減を追加しました。⌥ スペースで原文入力、⇧ を加えると AI 編集が使えます。旧版を終了し、ZIP を照合して展開し、FewerKeys.app を「アプリケーション」に移動します。アドホック署名のみで Apple の公証は未取得です。
           NOTES

@@ -4,6 +4,8 @@ func smoke() {
     precondition(String(cString:transcribe_version()) == "0.6.0")
     precondition((32...4096).contains(transcribe_abi_struct_size(2)))
     precondition(!Writer.prompt.isEmpty)
+    let permission = Bundle.main.object(forInfoDictionaryKey:"NSMicrophoneUsageDescription") as? String ?? ""
+    precondition(["dictation","noise check","听写","噪音自测","音声入力","ノイズ測定"].allSatisfy { permission.contains($0) })
     precondition(Model.voice.source.scheme == "https" && Model.writer.source.scheme == "https")
     precondition(Writer.instructions("明天上午一起出发。").0 == Writer.prompt)
     precondition(Writer.instructions("明日の朝に出発します。").0.contains("日本語"))

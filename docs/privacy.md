@@ -1,6 +1,6 @@
 # FewerKeys desktop privacy and removal
 
-2026-12-30 · Windows P12 Basic / Mac Preview 4 · [中文](#中文) · [日本語](#日本語)
+2026-12-30 · Windows P12 Basic / Mac Preview 4.1 · [中文](#中文) · [日本語](#日本語)
 
 This notice covers the desktop downloads. The [web demo](https://localvoice.test53578325.chatgpt.site/) uses cloud processing and has a separate notice next to the microphone. It sends recordings and transcripts via the trial server to Alibaba Cloud Model Studio. Do not dictate sensitive material there.
 

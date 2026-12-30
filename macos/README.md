@@ -1,8 +1,8 @@
-# FewerKeys · Mac Preview 4
+# FewerKeys · Mac Preview 4.1
 
-[Download on GitHub](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-4) · [Windows](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p12-basic) · [English](#english) · [日本語](#日本語)
+[Download on GitHub](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/mac-preview-4.1) · [Windows](https://github.com/FUJIE-Ohiro/FewerKeys/releases/tag/p12-basic) · [English](#english) · [日本語](#日本語)
 
-**Assets** · [FewerKeys-Mac-Preview-4-arm64.zip](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/mac-preview-4/FewerKeys-Mac-Preview-4-arm64.zip) · [SHA256SUMS.txt](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/mac-preview-4/SHA256SUMS.txt)
+**Assets** · [FewerKeys-Mac-Preview-4.1-arm64.zip](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/mac-preview-4.1/FewerKeys-Mac-Preview-4.1-arm64.zip) · [SHA256SUMS.txt](https://github.com/FUJIE-Ohiro/FewerKeys/releases/download/mac-preview-4.1/SHA256SUMS.txt)
 
 支持 **Apple 芯片（M1 及以后）与 macOS 14 或更新版本**。Intel Mac、iPhone 和 iPad 暂不支持。Mac 版独立运行，无需安装 Python、Handy 或其他模型管理器。麦克风和跨应用输入仍需要真实设备试用反馈。
 
@@ -36,7 +36,7 @@
 
 ## 下载慢或中断了怎么办？
 
-- **暂停和续传**　下载时可查看进度、速度和预计剩余时间。点「暂停」后可随时点「继续下载」。Preview 4 在模型目录保留 `.part` 文件，退出后重新打开也能点「继续下载」。服务器不支持续传时，可能从头开始。
+- **暂停和续传**　下载时可查看进度、速度和预计剩余时间。点「暂停」后可随时点「继续下载」。Preview 4.1 在模型目录保留 `.part` 文件，退出后重新打开也能点「继续下载」。服务器不支持续传时，可能从头开始。
 - **下载失败**　临时网络故障会自动重试。若仍失败，查看错误提示，处理后点「重试」。下载时应用会请求 macOS 暂缓自动睡眠，合盖或手动睡眠仍可能中断下载。
 - **换源或导入**　默认从 Hugging Face 下载。仅 4B 整理模型可在失败后自动切换到 ModelScope，也可在「下载源」手动选择。已有[对应文件](#gguf)可直接点「导入 GGUF…」，如正在下载请先暂停。下载和导入都会核对文件大小和 SHA-256。导入保留原文件，请预留副本空间。
 
@@ -48,7 +48,7 @@ Apple silicon only, macOS 14+. [Verify the ZIP](#verify--校验--検証), quit a
 
 Choose English and download or import Qwen3-ASR 0.6B (850 MB). In the dictation pane, click the microphone, grant access and click again to finish. The sidebar also opens history, models and settings. Press **Option + Space** to start, then again to stop. Dictation stays available while the optional Qwen3 4B editor (2.50 GB) downloads. Add Shift for AI editing once installed. Test in TextEdit first. Grant Accessibility for automatic insertion, or copy from FewerKeys. History holds up to ten items in memory until you quit. Mic and cross-app behavior need real-device feedback.
 
-- **Resume** · Preview 4 saves progress in a `.part` file. After a pause or restart, click **Resume**. A server without resume support may restart the file. Check progress, speed and time remaining in the app.
+- **Resume** · Preview 4.1 saves progress in a `.part` file. After a pause or restart, click **Resume**. A server without resume support may restart the file. Check progress, speed and time remaining in the app.
 - **Retry** · Temporary failures trigger automatic retries. If the transfer stops, check the error and try again. During downloads, FewerKeys asks macOS to delay idle sleep. Closing the lid or putting your Mac to sleep can still interrupt a transfer.
 - **Sources and import** · Downloads use Hugging Face. Only 4B can switch to ModelScope automatically on failure or manually under **Source**. To use a [matching file](#gguf), pause any active download and click **Import GGUF…**. Downloads and imports are checked against the expected size and SHA-256. Allow space for a copy of the imported file.
 
@@ -60,7 +60,7 @@ Apple シリコン搭載 Mac と macOS 14 以降が必要です。[ZIP を照合
 
 日本語を選び、Qwen3-ASR 0.6B（850 MB）をダウンロードするか、手元のファイルを読み込みます。サイドバーの音声入力画面でマイクを押し、使用を許可します。もう一度押すと録音が終了します。他のアプリでは**⌥ スペース**で録音を開始し、もう一度押すと終了します。任意の Qwen3 4B（2.50 GB）を取得中も原文入力が使えます。導入後に ⇧ を加えると AI 編集が使えます。自動入力にはアクセシビリティの許可が必要です。入力先が変わった場合はアプリからコピーできます。履歴はメモリ上の直近 10 件までで、終了時に消去します。マイクと他アプリへの入力は実機検証中です。
 
-- **再開**　進捗、速度、残り時間の目安を表示します。Preview 4 は途中まで取得したデータを `.part` に保存します。一時停止後や再起動後に「再開」を押してください。配信元が途中再開に対応していないと、最初から取得する場合があります。
+- **再開**　進捗、速度、残り時間の目安を表示します。Preview 4.1 は途中まで取得したデータを `.part` に保存します。一時停止後や再起動後に「再開」を押してください。配信元が途中再開に対応していないと、最初から取得する場合があります。
 - **再試行**　一時的な通信エラーでは自動で再試行します。取得が止まったらエラー表示を確認し、再試行してください。ダウンロード中は自動スリープの抑制を macOS に要求しますが、ふたを閉じたり手動でスリープにしたりすると中断する場合があります。
 - **配信元と読み込み**　通常は Hugging Face を使います。4B に限り、取得失敗時に自動で ModelScope に切り替わります。「配信元」で手動でも選べます。手元のファイルを使う場合は「GGUF を読み込む…」で[該当のファイル](#gguf)を選びます。ダウンロード中は先に一時停止してください。ダウンロード時も読み込み時もサイズと SHA-256 を照合します。コピーを保存する空き容量が必要です。
 
@@ -87,4 +87,4 @@ shasum -a 256 -c SHA256SUMS.txt
 
 On Apple silicon with the macOS 14 SDK or newer, run `bash macos/build.sh` from the repository root. The build verifies pinned engine archives, signs the binaries ad hoc, runs a bundle check, then checks a fresh extraction. The ZIP and checksum appear in `dist/mac/`.
 
-GitHub Actions runs `--download-test` against simulated network responses and local GGUF fixtures, then `--ui-test` on the unpacked app. The `mac-preview-4` tag also tests synthetic speech and the actual models, with CPU editing on the VM. Physical microphones, native GPU performance, Accessibility, Gatekeeper and third-party applications require separate hardware testing.
+GitHub Actions runs `--download-test` against simulated network responses and local GGUF fixtures, then `--ui-test` on the unpacked app. The `mac-preview-4.1` tag also tests synthetic speech and the actual models, with CPU editing on the VM. Physical microphones, native GPU performance, Accessibility, Gatekeeper and third-party applications require separate hardware testing.
