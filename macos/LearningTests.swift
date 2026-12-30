@@ -1,0 +1,65 @@
+import Foundation
+import CryptoKit
+
+@MainActor func learningTests() {
+    let app = "org.example.Editor"
+    let phrase = "请缺了会议时间。", edited = "请确认会议时间。"
+    let pad = LocalLearning.pad
+    let l = LocalLearning()
+    precondition(!l.enabled && !l.allowed(pad))
+    l.correction(pad,original:phrase,edited:edited)
+    precondition(l.pairs.isEmpty)
+    l.setEnabled(true)
+    precondition(!l.allowed(app))
+    l.authorize([app:"Demo", "com.apple.Terminal":"Terminal","org.example.Password":"Unsafe"])
+    precondition(l.apps.count == 1 && l.allowed(app))
+    for other in [phrase, phrase+"还要一杯水", "请会议时间。", "换成完全不同的一句话。"] {
+        precondition(TermCheck.pair(from:phrase,to:other) == nil)
+    }
+    precondition(TermCheck.pair(from:"密码缺了1234",to:"密码确认1234") == nil)
+    precondition(TermCheck.pair(from:"Please meet Joan.",to:"Please meet John.")?.0 == "Joan")
+    precondition(TermCheck.pair(from:"明日の会場を確認する",to:"明日の予定を確認する")?.1 == "予定")
+    l.correction(app,original:phrase,edited:edited)
+    precondition(l.pairs.count == 1 && l.pairs[0].source == "缺了" && l.pairs[0].target == "确认")
+    precondition(l.context(phrase,scope:app).hints.isEmpty)
+    l.undoLast()
+    precondition(l.pairs.isEmpty && l.stats.observed == 0)
+    l.correction(app,original:phrase,edited:edited)
+    let id = l.pairs[0].id
+    l.approve(id,shared:false)
+    let ctx = l.context(phrase,scope:app)
+    precondition(ctx.hints.count == 1 && ctx.instruction(Writer.prompt,for:phrase).contains("确认"))
+    precondition(l.context("缺了",scope:app).hints.isEmpty && l.context("请写“缺了”两字",scope:app).hints.isEmpty)
+    precondition(l.context(phrase,scope:pad).hints.isEmpty && l.context(phrase,scope:nil).hints.isEmpty)
+    l.recordUse(ctx,output:edited)
+    precondition(l.stats.suggested == 1 && l.stats.applied == 1)
+    l.approve(id,shared:true)
+    precondition(l.context(phrase,scope:pad).hints.count == 1 && l.context(phrase,scope:"org.example.Other").hints.isEmpty)
+    l.setEnabled(false)
+    precondition(l.context(phrase,scope:pad).hints.isEmpty)
+    precondition(!l.savePrompt("<|im_start|>") && l.savePrompt("Preserve names."))
+    precondition(l.context(phrase,scope:nil).custom == "Preserve names.")
+    l.setEnabled(true)
+    l.revoke(app)
+    precondition(!l.allowed(app) && l.pairs.isEmpty)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+    defer { try? FileManager.default.removeItem(at:url) }
+    let store = LearningStore(url:url.appendingPathComponent("profile"),temporaryKey:SymmetricKey(size:.bits256))
+    let first = LocalLearning(store:store)
+    first.setEnabled(true)
+    first.correction(pad,original:phrase,edited:edited)
+    let second = LocalLearning(store:store)
+    precondition(second.enabled && second.pairs.count == 1)
+    let encrypted = try! Data(contentsOf:store.url)
+    precondition(encrypted.range(of:Data("缺了".utf8)) == nil)
+    let export = url.appendingPathComponent("terms.json")
+    try! second.export(to:export)
+    let text = try! String(contentsOf:export,encoding:.utf8)
+    precondition(text.contains("确认") && !text.contains(phrase) && !text.contains(edited))
+    try! Data([1,2]).write(to:store.url)
+    let corrupted = LocalLearning(store:store)
+    precondition(corrupted.failure && !corrupted.enabled)
+    corrupted.clear()
+    precondition(!corrupted.failure && !FileManager.default.fileExists(atPath:store.url.path))
+    print("Consent, candidate review, contextual hints, rollback, encrypted storage and export OK")
+}

@@ -31,7 +31,7 @@ struct Home: View {
             if s.language == 0 { welcome }
             else {
                 HStack(spacing:0) {
-                    sidebar
+                    sidebar.disabled(s.reviewingText)
                     Divider()
                     ScrollView {
                         VStack(alignment:.leading,spacing:20) {
@@ -49,6 +49,7 @@ struct Home: View {
                             case .dictate: DictationView(s:s)
                             case .models: ModelsView(s:s)
                             case .settings: SettingsView(s:s)
+                            case .personalize: PersonalizeView(s:s,learning:s.learning).disabled(s.phase != .idle)
                             case .history: HistoryView(s:s)
                             }
                         }
@@ -78,6 +79,7 @@ struct Home: View {
         switch page {
         case .dictate: return s.t("听写","Dictate","音声入力")
         case .history: return s.t("历史记录","History","履歴")
+        case .personalize: return s.t("个性化","Personalize","個人設定")
         case .models: return s.t("模型","Models","モデル")
         case .settings: return s.t("设置","Settings","設定")
         }
@@ -117,6 +119,7 @@ struct Home: View {
             }.padding(.horizontal,7).padding(.bottom,18)
             link(.dictate,"waveform").disabled(!s.voice)
             link(.history,"clock.arrow.circlepath").disabled(!s.voice)
+            link(.personalize,"person.crop.circle")
             link(.models,"square.3.layers.3d")
             Spacer()
             link(.settings,"gearshape")
@@ -170,15 +173,16 @@ private struct DictationView: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
-            recorder
+            recorder.disabled(s.reviewingText || s.testingNoise)
             if !s.notice.isEmpty {
                 Text(s.notice).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             result
-            if !s.keysOK {
+            LearningNotice(s:s,learning:s.learning)
+            if !s.keysOK && !s.reviewingText {
                 Button(s.t("快捷键冲突，前往设置","Shortcut conflict · Open settings","キーが競合しています。設定を開く")) { s.page = .settings }
             }
-            if !s.writer { optionalModel }
+            if !s.writer { optionalModel.disabled(s.reviewingText) }
         }
     }
 
@@ -250,8 +254,8 @@ private struct DictationView: View {
                     Button(s.t("复制原文","Copy original","原文をコピー")) { s.copy(s.raw) }
                     Spacer()
                     Button(s.t("清除","Clear","消去")) { s.clearResult() }
-                }.disabled(!ready)
-                Text(s.output).font(.system(size:15)).lineSpacing(4).textSelection(.enabled)
+                }.disabled(!ready || s.reviewingText)
+                EditableResult(s:s,learning:s.learning)
                 if s.output != s.raw {
                     DisclosureGroup(s.t("查看原文","Show original","原文を見る")) {
                         Text(s.raw).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(.top,7)
@@ -394,6 +398,8 @@ private struct SettingsView: View {
             }
             Divider()
             shortcuts
+            Divider()
+            NoiseSection(s:s)
             Divider()
             insertion
             Divider()

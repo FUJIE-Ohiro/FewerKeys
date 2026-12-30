@@ -32,7 +32,7 @@ import AVFoundation
 
 enum Phase { case idle, permission, recording, decoding, editing }
 
-enum Page: CaseIterable { case dictate, history, models, settings }
+enum Page: CaseIterable { case dictate, history, personalize, models, settings }
 
 struct Entry: Identifiable {
     let id = UUID()
@@ -63,6 +63,12 @@ struct Transfer {
             NSApp.mainMenu?.items.first?.submenu?.item(withTag:101)?.title = t("退出","Quit","終了")+" FewerKeys"
         }
     }
+    let learning = LocalLearning(store:State.isUITest ? nil : LearningStore())
+    let noise = NoiseController()
+    @Published var testingNoise = false
+    @Published var editableTake = false
+    @Published var reviewingText = false
+    private var takeScope: String?
     @Published var phase = Phase.idle
     @Published var raw = ""
     @Published var output = ""
@@ -86,6 +92,8 @@ struct Transfer {
     var useAI: Bool { writer && useEditor }
     func restore(_ entry: Entry) {
         guard phase == .idle else { return }
+        editableTake = false
+        reviewingText = false
         raw = entry.raw
         output = entry.output
         notice = ""
@@ -93,6 +101,8 @@ struct Transfer {
     }
     func clearResult() {
         guard phase == .idle else { return }
+        editableTake = false
+        reviewingText = false
         raw = ""
         output = ""
         notice = ""
@@ -201,16 +211,25 @@ struct Transfer {
     }
     func toggle(_ useAI: Bool, hot:Bool = false) {
         if phase == .recording { finish(); return }
-        guard phase == .idle, voice, language != 0 else { return }
+        guard phase == .idle, !testingNoise, !reviewingText, voice, language != 0 else { return }
         guard !useAI || writer else {
             notice = t("请先下载 4B 整理模型，或使用原文。","Download 4B first or use raw dictation.","先に 4B を取得するか、原文入力を選んでください。")
             page = .dictate
             present()
             return
         }
+        learning.resetTake()
+        editableTake = false
         smart = useAI
         hotInsertionRequested = hot && automatic
         destination = hotInsertionRequested ? Destination.current() : nil
+        // A missing or unauthorized target must not inherit the pad's vocabulary.
+        takeScope = nil
+        if learning.enabled {
+            if !hot { takeScope = LocalLearning.pad }
+            else if let target = destination, let bundle = NSRunningApplication(processIdentifier:target.pid)?.bundleIdentifier,
+                    learning.allowed(bundle) { takeScope = bundle }
+        }
         notice = ""
         phase = .permission
         Task {
@@ -252,19 +271,23 @@ struct Transfer {
         guard let mic = microphone, phase == .recording else { return }
         ticker?.cancel()
         ticker = nil
-        let audio = mic.end()
+        let captured = mic.end()
         microphone = nil
         if cancel { phase = .idle; overlay(false); destination = nil; return }
         phase = .decoding
         Task {
             do {
-                let text = try await recognizer.recognize(audio)
+                let text = try await recognizer.recognize(noise.filter(captured))
                 raw = text
                 output = text
                 var review = false
                 if smart {
                     phase = .editing
-                    do { output = try await editor.edit(text) }
+                    do {
+                        let context = learning.context(text,scope:takeScope)
+                        output = try await editor.edit(text,context:context)
+                        learning.recordUse(context,output:output)
+                    }
                     catch {
                         review = true
                         notice = t("整理未完成，已保留原文。","Editing failed. Original preserved.","編集できなかったため、原文を保持しました。")
@@ -272,7 +295,21 @@ struct Transfer {
                 }
                 items.insert(Entry(raw:text,output:output),at:0)
                 items = Array(items.prefix(10))
+                let single = Destination.singleLine(output)
+                var prepared = false
+                if !review, let scope = takeScope, learning.allowed(scope), let target = destination,
+                   NSRunningApplication(processIdentifier:target.pid)?.bundleIdentifier == scope {
+                    prepared = learning.watch.prepare(target,output:single)
+                }
                 let inserted = !review && (destination?.insert(output) == true)
+                if inserted, let scope = takeScope {
+                    if prepared { learning.observe(scope,original:single) }
+                    else { learning.skip(scope) }
+                } else {
+                    learning.watch.cancel()
+                }
+                editableTake = takeScope == LocalLearning.pad && learning.enabled
+                takeScope = nil
                 destination = nil
                 phase = .idle
                 overlay(false)
@@ -294,6 +331,8 @@ struct Transfer {
         if notify { notice = t("已复制","Copied","コピーしました") }
     }
     func quit() {
+        noise.cancel(self)
+        learning.resetTake()
         download?.cancel()
         finish(cancel:true)
         editor.lifetime.terminate()
@@ -338,6 +377,13 @@ struct Transfer {
         appMenu.addItem(withTitle:"FewerKeys",action:#selector(show),keyEquivalent:"0").target = self
         appMenu.addItem(withTitle:state.t("退出","Quit","終了")+" FewerKeys",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").tag = 101
         appItem.submenu = appMenu
+        let edit = menu.addItem(withTitle:"Edit",action:nil,keyEquivalent:"")
+        let actions = NSMenu(title:"Edit")
+        edit.submenu = actions
+        for (title, action, key) in [("Undo","undo:","z"),("Redo","redo:","Z"),
+             ("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
+            actions.addItem(withTitle:title,action:Selector(action),keyEquivalent:key)
+        }
         NSApp.mainMenu = menu
         state.configure()
         show()
@@ -356,6 +402,17 @@ struct Transfer {
     }
     private func checkUI() async {
         print("Window initialized")
+        noiseTests()
+        editRangeTests()
+        learningTests()
+        state.testingNoise = true
+        state.voice = true
+        state.language = 1
+        state.toggle(false)
+        precondition(state.phase == .idle)
+        state.voice = false
+        state.language = 0
+        state.testingNoise = false
         try? await Task.sleep(for:.milliseconds(800))
         precondition(window.isVisible)
         precondition(state.language == 0 && state.page == .models && state.pendingModel == .voice)
@@ -399,6 +456,7 @@ struct Transfer {
         state.writer = true
         state.useEditor = true
         precondition(state.useAI && state.pendingModel == nil)
+        precondition(!state.learning.enabled)
         for locale in 1...3 {
             state.language = locale
             window.setContentSize(locale == 2 ? window.contentMinSize : NSSize(width:896,height:628))
@@ -412,6 +470,14 @@ struct Transfer {
                         if page == .dictate { try captureUI("home") }
                         if page == .models { try captureUI("models") }
                         if page == .history { try captureUI("history") }
+                        if page == .personalize {
+                            try captureUI("personalize")
+                            state.learning.setEnabled(true)
+                            state.learning.correction(LocalLearning.pad, original:"请缺了会议时间。",edited:"请确认会议时间。")
+                            try? await Task.sleep(for:.milliseconds(220))
+                            try captureUI("learning")
+                            state.learning.clear()
+                        }
                         if page == .settings { try captureUI("settings") }
                     } catch { fatalError("QA image failed: \(error)") }
                 }
@@ -427,12 +493,18 @@ struct Transfer {
             state.clearResult()
             precondition(state.output.isEmpty && state.raw.isEmpty && state.items.count == 1)
         }
-        print("Three locales, four pages, history, background transfer and floating controls OK")
+        print("Three locales, five pages, history, background transfer and floating controls OK")
         NSApp.terminate(nil)
     }
     @objc func show() {
         NSApp.activate(ignoringOtherApps:true)
         window.makeKeyAndOrderFront(nil)
+    }
+    func windowWillClose(_ notification:Notification) {
+        if notification.object as? NSWindow === window { state.noise.cancel(state) }
+    }
+    func windowWillMiniaturize(_ notification:Notification) {
+        if notification.object as? NSWindow === window { state.noise.cancel(state) }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool { show(); return true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {

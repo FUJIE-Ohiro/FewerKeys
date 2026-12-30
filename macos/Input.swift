@@ -109,10 +109,13 @@ struct Destination {
               (attr(focus,kAXSubroleAttribute as CFString) as? String) != "AXSecureTextField" else { return nil }
         return Destination(pid:app.processIdentifier, focus:focus, window:w as! AXUIElement)
     }
+    static func singleLine(_ value:String) -> String {
+        value.split(whereSeparator: { $0.isNewline }).joined(separator:" ")
+    }
     func insert(_ value: String) -> Bool {
         guard let now = Self.current(), pid == now.pid,
               CFEqual(window,now.window), CFEqual(focus,now.focus) else { return false }
-        let single = value.split(whereSeparator: { $0.isNewline }).joined(separator:" ")
+        let single = Self.singleLine(value)
         return AXUIElementSetAttributeValue(focus,kAXSelectedTextAttribute as CFString,single as CFString) == .success
     }
 }

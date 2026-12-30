@@ -181,12 +181,13 @@ actor Writer {
         if CommandLine.arguments.contains("--synthetic") { print("Editor readiness timeout") }
         throw Failure.edit
     }
-    func edit(_ raw: String) async throws -> String {
+    func edit(_ raw: String, context:WritingContext = WritingContext()) async throws -> String {
         guard !Self.prompt.isEmpty, raw.count <= 1200, Model.writer.installed else { throw Failure.edit }
         idle?.cancel()
         do {
             try await start()
-            let (instruction,text) = Self.instructions(raw)
+            let (fallback,text) = Self.instructions(raw)
+            let instruction = context.instruction(fallback,for:raw)
             let result = try await call("/v1/chat/completions", body:[
                 "model":"fk-local", "temperature":0, "seed":17, "stream":false, "max_tokens":min(1700,64+text.count*2),
                 "messages":[["role":"system","content":instruction],["role":"user","content":text]]])
